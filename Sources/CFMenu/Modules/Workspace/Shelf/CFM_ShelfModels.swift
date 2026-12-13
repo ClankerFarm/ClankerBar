@@ -152,6 +152,22 @@ enum ShelfModifierTrigger: String, CaseIterable, Identifiable {
     }
 }
 
+enum ShelfNotchHighlightMode: String, CaseIterable, Identifiable {
+    case always
+    case hover
+    case never
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .always: return "Always Highlight While Dragging"
+        case .hover: return "Highlight When Hovering Over Notch"
+        case .never: return "No Highlighting"
+        }
+    }
+}
+
 enum ShelfDefaultLocation: String, CaseIterable, Identifiable {
     case cursor
     case center

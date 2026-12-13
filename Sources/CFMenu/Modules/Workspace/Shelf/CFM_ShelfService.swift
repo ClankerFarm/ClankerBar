@@ -103,32 +103,17 @@ final class ShelfService: ObservableObject {
 
     func syncWithPreferences() {
         let defaults = UserDefaults.standard
-        let enabled = defaults.bool(forKey: DefaultsKey.shelfEnabled)
+        let enabled = AppFeature.shelf.isAvailable && defaults.bool(forKey: DefaultsKey.shelfEnabled)
         automaticExclusions = defaults.stringArray(forKey: DefaultsKey.shelfAutomaticExclusions) ?? []
 
         if enabled {
             syncHotkey()
-            syncDragMonitor()
+            // Notch drops work even when both automatic gestures are off.
+            gestureMonitor.start()
         } else {
             unregisterHotkey()
             gestureMonitor.stop()
             hideAllWindows()
-        }
-    }
-
-    func syncDragMonitor() {
-        let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: DefaultsKey.shelfEnabled) else {
-            gestureMonitor.stop()
-            return
-        }
-        let needsMonitor = defaults.bool(forKey: DefaultsKey.shelfShakeToOpen)
-            || defaults.bool(forKey: DefaultsKey.shelfModifierTriggerEnabled)
-
-        if needsMonitor {
-            gestureMonitor.start()
-        } else {
-            gestureMonitor.stop()
         }
     }
 
@@ -228,6 +213,18 @@ final class ShelfService: ObservableObject {
         gestureMonitor.onSummonAtCursor = { [weak self] in
             self?.summonAtCursor()
         }
+    }
+
+    func acceptNotchDrop(_ pasteboard: NSPasteboard, at point: NSPoint) -> Bool {
+        guard AppFeature.shelf.isAvailable, UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled),
+              !isInternalDragActive, !isWindowDragActive, canAcceptPasteboard(pasteboard) else { return false }
+        if NotchSupport.isEnabled() { NotchService.shared.suppressHoverForExternalNotchDrop() }
+        let session = createShelf(atCursor: point)
+        guard acceptDrop(pasteboard, into: session) else {
+            closeShelf(session, clearContents: true)
+            return false
+        }
+        return true
     }
 
     // MARK: - Shelf Creation, Summoning & Closing

@@ -1659,6 +1659,15 @@ final class NotchService: ObservableObject {
         return true
     }
 
+    func suppressHoverForExternalNotchDrop() {
+        hoverWork?.cancel(); hoverWork = nil
+        let pointerInside = windowHost?.containsHover(NSEvent.mouseLocation) == true
+        if (expanded || peeking), !pinned {
+            collapse()
+        }
+        hoverState.close(pointerInside: pointerInside)
+    }
+
     func hover(_ entered: Bool) {
         guard running, !suspended, !hiddenAtRestInFullscreen || watchesHiddenHover else { removeHoverExitMonitors(); return }
         let point = NSEvent.mouseLocation

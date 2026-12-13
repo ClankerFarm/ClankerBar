@@ -16,6 +16,7 @@ struct ShelfSettings: View {
     @AppStorage(DefaultsKey.shelfShakeSensitivity) private var shakeSensitivity = ShelfShakeSensitivity.normal.rawValue
     @AppStorage(DefaultsKey.shelfModifierTriggerEnabled) private var modifierEnabled = false
     @AppStorage(DefaultsKey.shelfModifierTriggerKey) private var modifierKey = ShelfModifierTrigger.command.rawValue
+    @AppStorage(DefaultsKey.shelfNotchDropHighlight) private var notchDropHighlight = ShelfNotchHighlightMode.hover.rawValue
     @AppStorage(DefaultsKey.shelfDefaultLocation) private var defaultLocation = ShelfDefaultLocation.cursor.rawValue
 
     // Interaction
@@ -112,7 +113,6 @@ struct ShelfSettings: View {
             }
 
             Toggle("Activate with shake gesture", isOn: $shakeEnabled)
-                .onChange(of: shakeEnabled) { _, _ in shelf.syncDragMonitor() }
             if shakeEnabled {
                 Picker("Shake sensitivity", selection: $shakeSensitivity) {
                     ForEach(ShelfShakeSensitivity.allCases) { item in
@@ -122,7 +122,6 @@ struct ShelfSettings: View {
             }
 
             Toggle("Activate with modifier key", isOn: $modifierEnabled)
-                .onChange(of: modifierEnabled) { _, _ in shelf.syncDragMonitor() }
             if modifierEnabled {
                 Picker("Modifier key", selection: $modifierKey) {
                     ForEach(ShelfModifierTrigger.allCases) { item in
@@ -130,6 +129,15 @@ struct ShelfSettings: View {
                     }
                 }
             }
+
+            Picker("Notch highlight", selection: $notchDropHighlight) {
+                ForEach(ShelfNotchHighlightMode.allCases) { item in
+                    Text(item.title).tag(item.rawValue)
+                }
+            }
+            Text("Drop files on the MacBook notch to create a floating shelf. Drag the shelf by its background to move it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
             Picker("Default shelf location", selection: $defaultLocation) {
                 ForEach(ShelfDefaultLocation.allCases) { item in

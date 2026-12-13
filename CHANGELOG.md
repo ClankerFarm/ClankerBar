@@ -2,6 +2,12 @@
 
 All notable changes to `ClankerBar` will be documented in this file.
 
+## [0.3.6-beta.2] - 2026-12-13
+
+- Move a floating shelf by dragging its background, empty tray, or title.
+- Drop files onto the MacBook notch whenever Shelf is on. The highlight preference only changes the visual cue.
+- The large Dynamic Island Files panel stays removed.
+
 ## [0.3.6-beta.1] - 2026-12-13
 
 - Drag the Shelf by its background, header or title. Dragging the file stack still moves files.

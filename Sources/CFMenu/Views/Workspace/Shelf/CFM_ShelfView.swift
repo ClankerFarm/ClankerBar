@@ -114,9 +114,6 @@ struct ShelfRootContainerView: View {
 
             compactFooter
         }
-        // One continuous surface behind the card. Controls, Restore and the
-        // file stack get first refusal, including on a non-key shelf.
-        .background(ShelfWindowDragHandle(controller: controller))
         .overlay(alignment: .bottom) {
             if let message = session.statusMessage {
                 Text(message)
@@ -147,6 +144,7 @@ struct ShelfRootContainerView: View {
             }
             .buttonStyle(.plain)
             .help("Close the shelf (hold Option to clear shelf content)")
+            .background(ShelfControlRegion())
             .opacity(session.isHovered || session.isOptionHeld ? 1 : 0)
 
             ZStack {
@@ -178,6 +176,7 @@ struct ShelfRootContainerView: View {
             }
             .buttonStyle(.plain)
             .help("Pin or unpin the shelf")
+            .background(ShelfControlRegion())
             .opacity(showControls ? 1 : 0)
 
             Menu {
@@ -192,6 +191,7 @@ struct ShelfRootContainerView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help("Perform tasks with the files in the shelf")
+            .background(ShelfControlRegion())
             .opacity(session.isHovered ? 1 : 0)
         }
         .animation(.easeInOut(duration: 0.12), value: session.isHovered)
@@ -224,6 +224,7 @@ struct ShelfRootContainerView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                     .help("Restore previous shelf")
+                    .background(ShelfControlRegion())
                 }
                 .padding(.bottom, 6)
             }
@@ -272,6 +273,7 @@ struct ShelfRootContainerView: View {
             }
         }
         .frame(width: 96, height: 86)
+        .background(ShelfControlRegion())
         .overlay(
             ShelfStackDragSourceOverlay(
                 session: session,
@@ -448,6 +450,26 @@ private struct ShelfCustomizePopover: View {
         .onAppear {
             nameText = session.customName ?? ""
         }
+    }
+}
+
+/// Measure a SwiftUI control in window coordinates without intercepting
+/// the clicks or outbound file drags that belong to it.
+private struct ShelfControlRegion: NSViewRepresentable {
+    final class Marker: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            (window as? ShelfPanel)?.controlRegions.remove(self)
+            super.viewWillMove(toWindow: newWindow)
+            (newWindow as? ShelfPanel)?.controlRegions.add(self)
+        }
+    }
+
+    func makeNSView(context: Context) -> Marker { Marker(frame: .zero) }
+    func updateNSView(_ nsView: Marker, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Marker, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
     }
 }
 

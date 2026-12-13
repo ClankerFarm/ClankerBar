@@ -6,6 +6,7 @@ import AppKit
 /// Passive global mouse & modifier monitor that triggers shelves on:
 /// 1. Shake gesture while dragging
 /// 2. Holding a configured modifier key while dragging
+/// 3. Dropping files on the physical notch
 ///
 /// Requires zero Accessibility permissions.
 final class ShelfGestureMonitor {
@@ -14,6 +15,7 @@ final class ShelfGestureMonitor {
     var isWindowDragActive: (() -> Bool)?
     var isExcludedApp: ((String?) -> Bool)?
 
+    private var notchTarget: ShelfNotchTarget?
     private var globalMonitor: Any?
     private var localMonitor: Any?
 
@@ -39,7 +41,7 @@ final class ShelfGestureMonitor {
     private var triggeredByModifierInCurrentDrag = false
 
     func start() {
-        stop()
+        guard globalMonitor == nil, localMonitor == nil else { return }
         lastDragPasteboardChangeCount = NSPasteboard(name: .drag).changeCount
 
         globalMonitor = NSEvent.addGlobalMonitorForEvents(
@@ -109,6 +111,10 @@ final class ShelfGestureMonitor {
                 return
             }
 
+            if NSPasteboard(name: .drag).availableType(from: ShelfService.tileDropTypes) != nil {
+                updateNotchTarget(at: mouseLocation)
+            }
+
             let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             let excluded = isExcludedApp?(frontBundle) ?? false
 
@@ -133,8 +139,10 @@ final class ShelfGestureMonitor {
                 }
             }
 
-        case .leftMouseUp:
-            resetDragState()
+        case .leftMouseUp, .mouseMoved:
+            if dragActive && NSEvent.pressedMouseButtons & 1 == 0 {
+                resetDragState()
+            }
 
         default:
             break
@@ -142,6 +150,7 @@ final class ShelfGestureMonitor {
     }
 
     private func resetDragState() {
+        notchTarget?.dismiss()
         dragActive = false
         lastDragLocation = nil
         samples.removeAll()
@@ -235,5 +244,104 @@ final class ShelfGestureMonitor {
             modifierTimer?.cancel()
             modifierTimer = nil
         }
+    }
+
+    // Install a real drag destination before the pointer reaches the notch.
+    // Only AppKit's completed drops may transfer items, never a mouse-up
+    // over a stale drag pasteboard or a cancelled Finder drag.
+    private func updateNotchTarget(at point: NSPoint) {
+        guard NSEvent.pressedMouseButtons & 1 != 0,
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
+              screen.safeAreaInsets.top > 0,
+              let left = screen.auxiliaryTopLeftArea,
+              let right = screen.auxiliaryTopRightArea else {
+            notchTarget?.dismiss()
+            return
+        }
+        let width = max(120, right.minX - left.maxX) + 72
+        let height = screen.safeAreaInsets.top + 28
+        let frame = NSRect(x: (left.maxX + right.minX - width) / 2,
+                           y: screen.frame.maxY - height, width: width, height: height)
+        if notchTarget == nil { notchTarget = ShelfNotchTarget(frame: frame) }
+        notchTarget?.show(in: frame)
+    }
+}
+
+/// A small highlight around the camera cutout, independent of the island.
+private final class ShelfNotchTarget: NSView {
+    private let panel: NSPanel
+    private let outline = CALayer()
+    private var mode = ShelfNotchHighlightMode.hover
+    private var releaseTimer: Timer?
+
+    override init(frame: NSRect) {
+        panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                        backing: .buffered, defer: false)
+        super.init(frame: NSRect(origin: .zero, size: frame.size))
+        panel.isOpaque = false
+        // Keep the destination hittable even with highlighting disabled.
+        panel.backgroundColor = NSColor.black.withAlphaComponent(0.01)
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.animationBehavior = .none
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        wantsLayer = true
+        outline.cornerRadius = 14
+        outline.borderWidth = 2
+        outline.borderColor = NSColor.controlAccentColor.cgColor
+        layer?.addSublayer(outline)
+        registerForDraggedTypes(ShelfService.tileDropTypes)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(in frame: NSRect) {
+        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        guard !panel.isVisible else { return }
+        panel.contentView = self
+        mode = ShelfNotchHighlightMode(rawValue: UserDefaults.standard.string(
+            forKey: DefaultsKey.shelfNotchDropHighlight) ?? "") ?? .hover
+        highlight(false)
+        panel.orderFrontRegardless()
+        // The drag source may consume mouse-up even when it cancels.
+        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            if NSEvent.pressedMouseButtons & 1 == 0 { self.dismiss() }
+        }
+        releaseTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func dismiss() {
+        releaseTimer?.invalidate()
+        releaseTimer = nil
+        if panel.isVisible { panel.orderOut(nil) }
+        panel.contentView = nil
+    }
+
+    override func layout() {
+        super.layout()
+        outline.frame = bounds.insetBy(dx: 18, dy: 9).offsetBy(dx: 0, dy: 9)
+    }
+
+    private func highlight(_ active: Bool) {
+        outline.isHidden = mode == .never || (mode == .hover && !active)
+        outline.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(active ? 0.30 : 0.12).cgColor
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard !ShelfService.shared.isInternalDragActive, sender.draggingSourceOperationMask.contains(.copy),
+              ShelfService.shared.canAcceptPasteboard(sender.draggingPasteboard) else { return [] }
+        highlight(true)
+        return .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { highlight(false) }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        defer { DispatchQueue.main.async { [weak self] in self?.dismiss() } }
+        return ShelfService.shared.acceptNotchDrop(sender.draggingPasteboard,
+                                                   at: panel.convertPoint(toScreen: sender.draggingLocation))
     }
 }

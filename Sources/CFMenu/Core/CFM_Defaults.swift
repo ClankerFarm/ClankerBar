@@ -232,6 +232,7 @@ enum DefaultsKey {
     static let shelfShakeSensitivity = "shelfShakeSensitivity"
     static let shelfModifierTriggerEnabled = "shelfModifierTriggerEnabled"
     static let shelfModifierTriggerKey = "shelfModifierTriggerKey"
+    static let shelfNotchDropHighlight = "shelfNotchDropHighlight"
     static let shelfDefaultLocation = "shelfDefaultLocation"
     static let shelfOutboundDragBehavior = "shelfOutboundDragBehavior"
     static let shelfAlwaysCopyOnDrag = "shelfAlwaysCopyOnDrag"
@@ -1454,6 +1455,7 @@ enum Defaults {
         DefaultsKey.shelfShakeSensitivity: "normal",
         DefaultsKey.shelfModifierTriggerEnabled: false,
         DefaultsKey.shelfModifierTriggerKey: "command",
+        DefaultsKey.shelfNotchDropHighlight: "hover",
         DefaultsKey.shelfDefaultLocation: "cursor",
         DefaultsKey.shelfOutboundDragBehavior: "automatic",
         DefaultsKey.shelfAlwaysCopyOnDrag: false,

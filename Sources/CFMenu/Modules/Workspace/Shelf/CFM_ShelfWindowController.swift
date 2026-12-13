@@ -12,6 +12,39 @@ final class ShelfPanel: OverlayPanel, ShelfPresentationWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    // The hosting view can consume mouse-downs before a SwiftUI background
+    // sees them. Route free space here, using the actual layout of controls.
+    let controlRegions = NSHashTable<NSView>.weakObjects()
+
+    override func sendEvent(_ event: NSEvent) {
+        if let controller {
+            switch event.type {
+            case .leftMouseDown:
+                let session = controller.session
+                let point = event.locationInWindow
+                if !session.isDetailOpen, !session.isCommandBarOpen, !session.isCustomizeOpen,
+                   !(session.isOptionHeld && !session.items.isEmpty), attachedSheet == nil,
+                   contentView?.bounds.contains(point) == true,
+                   !controlRegions.allObjects.contains(where: {
+                       $0.window === self && !$0.isHiddenOrHasHiddenAncestor
+                           && $0.bounds.contains($0.convert(point, from: nil))
+                   }) {
+                    if event.clickCount == 2 {
+                        controller.handleDoubleClickEdge()
+                    } else {
+                        controller.beginInteractiveWindowDrag(with: event)
+                    }
+                    return
+                }
+            case .leftMouseDragged, .leftMouseUp:
+                if controller.trackWindowDrag(released: event.type == .leftMouseUp) { return }
+            default:
+                break
+            }
+        }
+        super.sendEvent(event)
+    }
+
     override func keyDown(with event: NSEvent) {
         if controller?.handleKeyDown(event) == true {
             return
@@ -40,7 +73,8 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
     private var isPointerInside = false
     private var dragStartOrigin: NSPoint?
     private var isUserDraggingWindow: Bool { dragStartOrigin != nil }
-    private var dragEndTimer: Timer?
+    private var dragOffset = NSPoint.zero
+    private var dragTimer: Timer?
     private var isSnapping = false
     private var preDockFrame: NSRect?
     private var preDetailOrigin: NSPoint?
@@ -336,33 +370,41 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
         cancelTimers()
         hideInstantActions()
 
+        panel.orderFrontRegardless()
         dragStartOrigin = panel.frame.origin
+        dragOffset = initialEvent.locationInWindow
         ShelfService.shared.beginWindowDrag()
         NSCursor.closedHand.push()
 
-        // The window server tracks the pointer, including across displays.
-        // AppKit can return before release and consume the mouse-up itself.
-        panel.performDrag(with: initialEvent)
-        guard isUserDraggingWindow else { return }
-        if NSEvent.pressedMouseButtons & 1 == 0 {
-            endWindowDrag()
-            return
-        }
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+        // A nonactivating panel can lose the drag stream to another window.
+        // Sample the same absolute pointer position if AppKit misses an event.
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
-            if NSEvent.pressedMouseButtons & 1 == 0 {
-                self.endWindowDrag()
-            }
+            _ = self.trackWindowDrag(released: NSEvent.pressedMouseButtons & 1 == 0)
         }
-        dragEndTimer = timer
+        dragTimer = timer
         RunLoop.main.add(timer, forMode: .common)
+    }
+
+    fileprivate func trackWindowDrag(released: Bool) -> Bool {
+        guard let start = dragStartOrigin else { return false }
+        let mouse = NSEvent.mouseLocation
+        let origin = NSPoint(x: mouse.x - dragOffset.x, y: mouse.y - dragOffset.y)
+        // Keep the original grab point across displays. Never animate or
+        // accumulate deltas while dragging. Snap only after releasing.
+        if panel.frame.origin != origin,
+           panel.frame.origin != start || hypot(origin.x - start.x, origin.y - start.y) >= 2 {
+            panel.setFrameOrigin(origin)
+        }
+        if released { endWindowDrag() }
+        return true
     }
 
     private func endWindowDrag(cancelled: Bool = false) {
         guard let start = dragStartOrigin else { return }
         dragStartOrigin = nil
-        dragEndTimer?.invalidate()
-        dragEndTimer = nil
+        dragTimer?.invalidate()
+        dragTimer = nil
         NSCursor.pop()
         ShelfService.shared.endWindowDrag()
         guard !cancelled, panel.isVisible else { return }

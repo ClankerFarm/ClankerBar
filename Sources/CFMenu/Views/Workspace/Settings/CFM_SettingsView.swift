@@ -653,7 +653,12 @@ struct UpdatesView: View {
                 }
                 .disabled(isBusy)
 
-                if case .available = updates.state {
+                if case let .stableReturn(version) = updates.state, !includeBetas {
+                    Button("Download & Install Stable \(version)") {
+                        updates.downloadAndInstall(returningToStable: version)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else if case .available = updates.state {
                     Button(l10n.s.updateInstallButton) {
                         appDelegate()?.showUpdatePreview()
                     }
@@ -676,6 +681,9 @@ struct UpdatesView: View {
             EmptyView()
         case .checking:
             label(l10n.s.updateChecking, system: "arrow.triangle.2.circlepath", tint: .secondary)
+        case let .stableReturn(version):
+            label("Stable \(version) is older than your beta. Installing it will replace this build and relaunch ClankerBar.",
+                  system: "arrow.uturn.backward.circle", tint: .secondary)
         case .upToDate:
             label(l10n.s.updateUpToDate, system: "checkmark.circle.fill", tint: .green)
         case let .available(version):

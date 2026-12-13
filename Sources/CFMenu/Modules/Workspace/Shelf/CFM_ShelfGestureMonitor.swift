@@ -20,7 +20,7 @@ final class ShelfGestureMonitor {
     private var localMonitor: Any?
 
     private var lastDragPasteboardChangeCount: Int = NSPasteboard(name: .drag).changeCount
-    private var dragActive: Bool = false
+    private(set) var dragActive: Bool = false
     private var lastSummonTime: Date = .distantPast
 
     // Shake detection state
@@ -47,9 +47,7 @@ final class ShelfGestureMonitor {
         globalMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDragged, .leftMouseUp, .flagsChanged, .mouseMoved]
         ) { [weak self] event in
-            DispatchQueue.main.async {
-                self?.handleEvent(event)
-            }
+            self?.handleEvent(event)
         }
 
         localMonitor = NSEvent.addLocalMonitorForEvents(
@@ -70,6 +68,7 @@ final class ShelfGestureMonitor {
             self.localMonitor = nil
         }
         resetDragState()
+        notchTarget?.dismiss()
     }
 
     deinit {
@@ -150,7 +149,9 @@ final class ShelfGestureMonitor {
     }
 
     private func resetDragState() {
-        notchTarget?.dismiss()
+        // The global mouse-up can precede AppKit's prepare/perform callbacks.
+        // Keep a targeted destination attached until the handoff finishes.
+        notchTarget?.finishTracking()
         dragActive = false
         lastDragLocation = nil
         samples.removeAll()
@@ -250,21 +251,31 @@ final class ShelfGestureMonitor {
     // Only AppKit's completed drops may transfer items, never a mouse-up
     // over a stale drag pasteboard or a cancelled Finder drag.
     private func updateNotchTarget(at point: NSPoint) {
-        guard NSEvent.pressedMouseButtons & 1 != 0,
-              let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
-              screen.safeAreaInsets.top > 0,
+        guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
+        // Finder can report the exact top edge, which NSRect.contains excludes.
+        guard let screen = NSScreen.screens.first(where: {
+            let frame = $0.frame
+            return $0.safeAreaInsets.top > 0 && point.x >= frame.minX && point.x < frame.maxX
+                && point.y >= frame.minY && point.y <= frame.maxY
+        }),
               let left = screen.auxiliaryTopLeftArea,
               let right = screen.auxiliaryTopRightArea else {
             notchTarget?.dismiss()
             return
         }
         let width = max(120, right.minX - left.maxX) + 72
-        let height = screen.safeAreaInsets.top + 28
+        let height = screen.safeAreaInsets.top + 44
         let frame = NSRect(x: (left.maxX + right.minX - width) / 2,
                            y: screen.frame.maxY - height, width: width, height: height)
         if notchTarget == nil { notchTarget = ShelfNotchTarget(frame: frame) }
         notchTarget?.show(in: frame)
     }
+}
+
+// Keep the receiver at the camera cutout even when AppKit would normally
+// constrain a window to the area below the menu bar.
+private final class ShelfNotchPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// A small highlight around the camera cutout, independent of the island.
@@ -273,14 +284,17 @@ private final class ShelfNotchTarget: NSView {
     private let outline = CALayer()
     private var mode = ShelfNotchHighlightMode.hover
     private var releaseTimer: Timer?
+    private var targeted = false
+    private var releasedAt: TimeInterval?
 
     override init(frame: NSRect) {
-        panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+        panel = ShelfNotchPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         super.init(frame: NSRect(origin: .zero, size: frame.size))
         panel.isOpaque = false
         // Keep the destination hittable even with highlighting disabled.
-        panel.backgroundColor = NSColor.black.withAlphaComponent(0.01)
+        panel.backgroundColor = NSColor.black.withAlphaComponent(0.05)
+        panel.ignoresMouseEvents = false
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.animationBehavior = .none
@@ -297,9 +311,11 @@ private final class ShelfNotchTarget: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func show(in frame: NSRect) {
+        releasedAt = nil
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         guard !panel.isVisible else { return }
         panel.contentView = self
+        needsLayout = true
         mode = ShelfNotchHighlightMode(rawValue: UserDefaults.standard.string(
             forKey: DefaultsKey.shelfNotchDropHighlight) ?? "") ?? .hover
         highlight(false)
@@ -307,13 +323,26 @@ private final class ShelfNotchTarget: NSView {
         // The drag source may consume mouse-up even when it cancels.
         let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
-            if NSEvent.pressedMouseButtons & 1 == 0 { self.dismiss() }
+            if NSEvent.pressedMouseButtons & 1 == 0 { self.finishTracking() }
         }
         releaseTimer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
 
+    func finishTracking() {
+        guard panel.isVisible else { return }
+        if targeted {
+            // Only a timeout for cancelled drags with no exit callback.
+            let now = ProcessInfo.processInfo.systemUptime
+            if releasedAt == nil { releasedAt = now }
+            if let releasedAt, now - releasedAt < 1 { return }
+        }
+        dismiss()
+    }
+
     func dismiss() {
+        targeted = false
+        releasedAt = nil
         releaseTimer?.invalidate()
         releaseTimer = nil
         if panel.isVisible { panel.orderOut(nil) }
@@ -322,26 +351,39 @@ private final class ShelfNotchTarget: NSView {
 
     override func layout() {
         super.layout()
-        outline.frame = bounds.insetBy(dx: 18, dy: 9).offsetBy(dx: 0, dy: 9)
+        // Keep the cue small while allowing the full area below it to receive drops.
+        outline.frame = bounds.insetBy(dx: 18, dy: 17).offsetBy(dx: 0, dy: 17)
     }
 
     private func highlight(_ active: Bool) {
+        targeted = active
         outline.isHidden = mode == .never || (mode == .hover && !active)
         outline.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(active ? 0.30 : 0.12).cgColor
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard !ShelfService.shared.isInternalDragActive, sender.draggingSourceOperationMask.contains(.copy),
-              ShelfService.shared.canAcceptPasteboard(sender.draggingPasteboard) else { return [] }
-        highlight(true)
-        return .copy
+        draggingUpdated(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let shelf = ShelfService.shared
+        let operation: NSDragOperation = shelf.isInternalDragActive ? [] : shelf.inboundOperation(for: sender)
+        let active = !operation.isEmpty
+        if targeted != active { highlight(active) }
+        return operation
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) { highlight(false) }
 
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        !draggingUpdated(sender).isEmpty
+    }
+
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        defer { DispatchQueue.main.async { [weak self] in self?.dismiss() } }
-        return ShelfService.shared.acceptNotchDrop(sender.draggingPasteboard,
-                                                   at: panel.convertPoint(toScreen: sender.draggingLocation))
+        let point = panel.convertPoint(toScreen: sender.draggingLocation)
+        let accepted = ShelfService.shared.acceptNotchDrop(sender.draggingPasteboard, at: point)
+        highlight(false)
+        DispatchQueue.main.async { [weak self] in self?.dismiss() }
+        return accepted
     }
 }

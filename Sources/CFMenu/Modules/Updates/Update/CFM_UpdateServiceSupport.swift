@@ -145,6 +145,17 @@ enum UpdateServiceSupport {
         let body: String?
     }
 
+    /// Only a prerelease installation leaving the beta channel can go
+    /// backwards. The candidate must be a DMG from the stable endpoint.
+    static func stableReturn(from candidates: [ReleaseCandidate], currentVersion: String,
+                             includeBetas: Bool) -> ReleaseCandidate? {
+        guard !includeBetas, let current = SemanticVersion(raw: currentVersion), current.isPrerelease,
+              let stable = candidates.first, !stable.isDraft, !stable.isPrerelease,
+              let version = SemanticVersion(raw: stable.tagName), !version.isPrerelease, version < current,
+              stable.dmgURL != nil else { return nil }
+        return stable
+    }
+
     /// Selects the best update candidate from a list of releases based on channel preferences.
     static func selectUpdate(from candidates: [ReleaseCandidate],
                              currentVersion: String,

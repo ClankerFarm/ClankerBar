@@ -15,6 +15,8 @@ final class UpdateService: ObservableObject {
         case checking
         case upToDate
         case available(version: String)
+        // Settings only. Never announce a downgrade as a new update.
+        case stableReturn(version: String)
         /// nil while the total size is still unknown (indeterminate spinner).
         case downloading(progress: Double?)
         case installing
@@ -65,7 +67,11 @@ final class UpdateService: ObservableObject {
         availableNotes = nil
         lastChecked = nil
         state = .idle
-        if autoCheckEnabled { check(manual: false) }
+        if !includeBetaUpdates && AppInfo.isBeta {
+            check(manual: true)
+        } else if autoCheckEnabled {
+            check(manual: false)
+        }
     }
 
     // MARK: - Scheduling
@@ -183,7 +189,10 @@ final class UpdateService: ObservableObject {
                     )
                 }
 
-                if let chosen = UpdateServiceSupport.selectUpdate(
+                let stableReturn = UpdateServiceSupport.stableReturn(
+                    from: candidates, currentVersion: AppInfo.version, includeBetas: includeBetas
+                )
+                if let chosen = stableReturn ?? UpdateServiceSupport.selectUpdate(
                     from: candidates,
                     currentVersion: AppInfo.version,
                     includeBetas: includeBetas
@@ -198,8 +207,16 @@ final class UpdateService: ObservableObject {
                         }
                         return url
                     }
+                    guard let validDownloadURL else {
+                        self.state = .failed("Invalid release download URL")
+                        return
+                    }
                     self.downloadURL = validDownloadURL
                     self.downloadExpectedBytes = chosen.dmgExpectedBytes
+                    if stableReturn != nil {
+                        self.state = .stableReturn(version: versionClean)
+                        return
+                    }
                     self.availableNotes = ReleaseNotes.inAppUpdateNotes(from: chosen.body)
                     self.state = .available(version: versionClean)
                     // Notify once per distinct release, not on every hourly re-check.
@@ -233,9 +250,19 @@ final class UpdateService: ObservableObject {
 
     // MARK: - Download & install
 
-    func downloadAndInstall() {
+    func downloadAndInstall(returningToStable: String? = nil) {
         if AppInfo.isDeveloperBuild { return }  // never replace the local dev build over itself
-        guard case .available = state, let downloadURL else { return }
+        guard let downloadURL else { return }
+        let offer = state
+        let offered: String
+        switch offer {
+        case let .available(version) where returningToStable == nil:
+            offered = version
+        case let .stableReturn(version) where returningToStable == version && !includeBetaUpdates:
+            offered = version
+        default:
+            return
+        }
         // Pre-flight BEFORE spending the download: a translocated app or one
         // running from a read-only volume (the mounted DMG) can never be
         // replaced in place, so say so now instead of after the download.
@@ -252,8 +279,6 @@ final class UpdateService: ObservableObject {
         // Remember the offer so a failed download restores it (the user can retry)
         // instead of dropping to a dead .failed state that hides the update and
         // blocks checkIfStale for 15 min.
-        let offered: String?
-        if case let .available(version) = state { offered = version } else { offered = nil }
         state = .downloading(progress: nil)
 
         let expectedBytes = downloadExpectedBytes
@@ -281,8 +306,7 @@ final class UpdateService: ObservableObject {
                     }
                     guard let tempURL, error == nil else {
                         DispatchQueue.main.async {
-                            self.state = offered.map { State.available(version: $0) }
-                                ?? .failed(error?.localizedDescription ?? "-")
+                            self.state = offer
                         }
                         return
                     }
@@ -298,8 +322,7 @@ final class UpdateService: ObservableObject {
                                                                   expectedBytes: expectedBytes) else {
                         try? FileManager.default.removeItem(at: tempURL)
                         DispatchQueue.main.async {
-                            self.state = offered.map { State.available(version: $0) }
-                                ?? .failed("HTTP \(status)")
+                            self.state = offer
                         }
                         return
                     }
@@ -311,8 +334,7 @@ final class UpdateService: ObservableObject {
                         try FileManager.default.moveItem(at: tempURL, to: dmgURL)
                     } catch {
                         DispatchQueue.main.async {
-                            self.state = offered.map { State.available(version: $0) }
-                                ?? .failed(error.localizedDescription)
+                            self.state = offer
                         }
                         return
                     }
@@ -323,8 +345,7 @@ final class UpdateService: ObservableObject {
                 })
         } catch {
             DispatchQueue.main.async {
-                self.state = offered.map { State.available(version: $0) }
-                    ?? .failed(error.localizedDescription)
+                self.state = offer
             }
             return
         }
@@ -434,7 +455,11 @@ final class UpdateService: ObservableObject {
     private func abortInstall(dmgPath: String, offered: String?) {
         try? FileManager.default.removeItem(atPath: dmgPath)
         if let offered {
-            state = .available(version: offered)
+            if !includeBetaUpdates && AppInfo.isBeta && Self.isNewer(AppInfo.version, than: offered) {
+                state = .stableReturn(version: offered)
+            } else {
+                state = .available(version: offered)
+            }
         } else {
             state = .idle
         }

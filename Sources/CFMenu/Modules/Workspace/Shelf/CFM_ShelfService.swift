@@ -54,6 +54,11 @@ final class ShelfService: ObservableObject {
     @Published private(set) var isInternalDragActive: Bool = false
 
     private var activeWindowDragCount: Int = 0
+    var isExternalDragActive: Bool {
+        gestureMonitor.dragActive && !isInternalDragActive && !isWindowDragActive
+            && NSEvent.pressedMouseButtons & 1 != 0 && NSApp.currentEvent?.type != .leftMouseDown
+    }
+
     var isWindowDragActive: Bool { activeWindowDragCount > 0 }
 
     func beginWindowDrag() {
@@ -487,7 +492,20 @@ final class ShelfService: ObservableObject {
 
     // MARK: - Pasteboard & Drop Acceptance
 
+    // Negotiate a non-destructive operation. Finder can offer links for
+    // application bundles. Defer reading the payload until the drop.
+    func inboundOperation(for sender: NSDraggingInfo) -> NSDragOperation {
+        guard !isWindowDragActive,
+              sender.draggingPasteboard.availableType(from: Self.tileDropTypes) != nil else { return [] }
+        let mask = sender.draggingSourceOperationMask
+        if mask.contains(.copy) { return .copy }
+        if mask.contains(.link) { return .link }
+        if mask.contains(.generic) { return .generic }
+        return []
+    }
+
     func canAcceptPasteboard(_ pasteboard: NSPasteboard) -> Bool {
+        if pasteboard.availableType(from: [.fileURL]) != nil { return true }
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], !urls.isEmpty {
             return true
         }
@@ -522,9 +540,9 @@ final class ShelfService: ObservableObject {
         var addedAny = false
 
         // 1. File URLs
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-           !urls.isEmpty {
-            addFiles(urls, to: session)
+        let files = fileURLs(from: pasteboard)
+        if !files.isEmpty {
+            addFiles(files, to: session)
             addedAny = true
         }
 
@@ -1064,7 +1082,14 @@ final class ShelfService: ObservableObject {
     }
 
     func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
-        (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self],
+                                             options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            return urls
+        }
+        return pasteboard.pasteboardItems?.compactMap { item in
+            guard let raw = item.string(forType: .fileURL), let url = URL(string: raw), url.isFileURL else { return nil }
+            return url
+        } ?? []
     }
 
     func resolveActionFiles(_ presentation: ShelfActionPresentation, from origin: ShelfActionOrigin, completion: @escaping ([URL]) -> Void) {

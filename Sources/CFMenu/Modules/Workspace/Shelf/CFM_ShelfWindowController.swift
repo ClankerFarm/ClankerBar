@@ -12,37 +12,16 @@ final class ShelfPanel: OverlayPanel, ShelfPresentationWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    // The hosting view can consume mouse-downs before a SwiftUI background
-    // sees them. Route free space here, using the actual layout of controls.
     let controlRegions = NSHashTable<NSView>.weakObjects()
 
-    override func sendEvent(_ event: NSEvent) {
-        if let controller {
-            switch event.type {
-            case .leftMouseDown:
-                let session = controller.session
-                let point = event.locationInWindow
-                if !session.isDetailOpen, !session.isCommandBarOpen, !session.isCustomizeOpen,
-                   !(session.isOptionHeld && !session.items.isEmpty), attachedSheet == nil,
-                   contentView?.bounds.contains(point) == true,
-                   !controlRegions.allObjects.contains(where: {
-                       $0.window === self && !$0.isHiddenOrHasHiddenAncestor
-                           && $0.bounds.contains($0.convert(point, from: nil))
-                   }) {
-                    if event.clickCount == 2 {
-                        controller.handleDoubleClickEdge()
-                    } else {
-                        controller.beginInteractiveWindowDrag(with: event)
-                    }
-                    return
-                }
-            case .leftMouseDragged, .leftMouseUp:
-                if controller.trackWindowDrag(released: event.type == .leftMouseUp) { return }
-            default:
-                break
-            }
+    func canMoveShelf(at point: NSPoint) -> Bool {
+        guard let session = controller?.session, !session.isDetailOpen,
+              !session.isCommandBarOpen, !session.isCustomizeOpen,
+              !(session.isOptionHeld && !session.items.isEmpty), attachedSheet == nil else { return false }
+        return !controlRegions.allObjects.contains { view in
+            view.window === self && !view.isHiddenOrHasHiddenAncestor
+                && view.bounds.contains(view.convert(point, from: nil))
         }
-        super.sendEvent(event)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -93,6 +72,7 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.isOpaque = false
         panel.backgroundColor = .clear
+        panel.ignoresMouseEvents = false
         panel.hasShadow = true
         panel.level = .floating
         panel.hidesOnDeactivate = false
@@ -101,23 +81,40 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
         panel.acceptsMouseMovedEvents = true
         syncCollectionBehavior()
 
-        let container = ShelfPanelContainerView(frame: NSRect(origin: .zero, size: initialFrame.size))
-        container.session = session
-        container.controller = self
-        container.autoresizingMask = [.width, .height]
+        // Give WindowServer a painted, rounded card even when the SwiftUI
+        // material is rendered by a separate behind-window effect.
+        let container = NSView(frame: NSRect(origin: .zero, size: initialFrame.size))
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        container.layer?.cornerRadius = 22
+        container.layer?.cornerCurve = .continuous
+        container.layer?.masksToBounds = true
+        panel.contentView = container
 
         let rootView = ShelfRootContainerView(session: session, controller: self)
-        let hosting = NSHostingView(rootView: rootView)
-        hosting.frame = container.bounds
-        hosting.autoresizingMask = [.width, .height]
-        container.addSubview(hosting)
-
-        panel.contentView = container
+        let hosting = ShelfHostingView(rootView: rootView)
+        hosting.sizingOptions = []
+        let surface = ShelfInputSurface(frame: container.bounds)
+        surface.controller = self
+        // The frontmost view receives drops across the entire card, including
+        // the SwiftUI icon and text. Ordinary control clicks go to the host.
+        for view in [hosting as NSView, surface] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                view.topAnchor.constraint(equalTo: container.topAnchor),
+                view.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+            ])
+        }
+        container.layoutSubtreeIfNeeded()
 
         observeSession()
     }
 
     func show(makeKey: Bool? = nil) {
+        panel.ignoresMouseEvents = false
         session.lastActivatedAt = Date()
         syncCollectionBehavior()
         let shouldMakeKey = makeKey ?? UserDefaults.standard.bool(forKey: DefaultsKey.shelfTakesFocusWhenShown)
@@ -129,6 +126,7 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
+        session.isDropTargeted = false
         endWindowDrag(cancelled: true)
         cancelTimers()
         hideInstantActions()
@@ -615,8 +613,11 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-private final class ShelfPanelContainerView: NSView {
-    weak var session: ShelfSession?
+private final class ShelfHostingView: NSHostingView<ShelfRootContainerView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class ShelfInputSurface: NSView {
     weak var controller: ShelfWindowController?
 
     override init(frame frameRect: NSRect) {
@@ -628,6 +629,29 @@ private final class ShelfPanelContainerView: NSView {
 
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let panel = window as? ShelfPanel else { return nil }
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        if controller?.session.isDropTargeted == true || ShelfService.shared.isExternalDragActive {
+            return self
+        }
+        return panel.canMoveShelf(at: convert(local, to: nil)) ? self : nil
+    }
+
+    override func layout() {
+        super.layout()
+        superview?.layer?.cornerRadius = min(22, bounds.width / 2)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        _ = controller?.trackWindowDrag(released: false)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        _ = controller?.trackWindowDrag(released: true)
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -657,33 +681,35 @@ private final class ShelfPanelContainerView: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard let session else { return [] }
-        if session.dockedEdge != nil && !session.isDockExpanded {
-            controller?.expandDocked()
+        guard let controller else { return [] }
+        if controller.session.dockedEdge != nil && !controller.session.isDockExpanded {
+            controller.expandDocked()
         }
-        guard ShelfService.shared.canAcceptPasteboard(sender.draggingPasteboard) else { return [] }
-        session.isDropTargeted = true
-        return .copy
+        return draggingUpdated(sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard let session,
-              ShelfService.shared.canAcceptPasteboard(sender.draggingPasteboard) else { return [] }
-        session.isDropTargeted = true
-        return .copy
+        let operation = ShelfService.shared.inboundOperation(for: sender)
+        let targeted = !operation.isEmpty
+        if controller?.session.isDropTargeted != targeted {
+            controller?.session.isDropTargeted = targeted
+        }
+        return operation
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
-        session?.isDropTargeted = false
+        controller?.session.isDropTargeted = false
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        !ShelfService.shared.inboundOperation(for: sender).isEmpty
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let session else { return false }
-        session.isDropTargeted = false
-        let accepted = ShelfService.shared.acceptDrop(sender.draggingPasteboard, into: session)
-        if accepted {
-            controller?.scheduleRetractAfterDropIfNeeded()
-        }
+        guard let controller else { return false }
+        defer { controller.session.isDropTargeted = false }
+        let accepted = ShelfService.shared.acceptDrop(sender.draggingPasteboard, into: controller.session)
+        if accepted { controller.scheduleRetractAfterDropIfNeeded() }
         return accepted
     }
 }

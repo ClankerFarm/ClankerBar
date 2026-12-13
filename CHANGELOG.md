@@ -2,6 +2,12 @@
 
 All notable changes to `ClankerBar` will be documented in this file.
 
+## [0.3.6-beta.3] - 2026-12-14
+
+- Added a native input surface across the floating shelf for moving the card and dropping files anywhere on it.
+- Kept the notch drop target in place while Finder hands off apps and folders.
+- Turning off Beta tester now offers the latest stable version in Settings, even when it is older than the installed beta.
+
 ## [0.3.6-beta.2] - 2026-12-13
 
 - Move a floating shelf by dragging its background, empty tray, or title.

@@ -42,7 +42,7 @@ final class ShelfService: ObservableObject {
     @Published private(set) var automaticExclusions: [String] = []
     @Published private(set) var hotkeyRegistrationFailed = false
 
-    // MARK: - Primary Session Mirror (Notch / MenuPanel / Screenshot Compatibility)
+    // MARK: - Primary Session Mirror (MenuPanel / Screenshot Compatibility)
 
     @Published private(set) var items: [Item] = []
     @Published private(set) var selection: Set<UUID> = []
@@ -124,8 +124,6 @@ final class ShelfService: ObservableObject {
         }
         let needsMonitor = defaults.bool(forKey: DefaultsKey.shelfShakeToOpen)
             || defaults.bool(forKey: DefaultsKey.shelfModifierTriggerEnabled)
-            || defaults.bool(forKey: DefaultsKey.shelfNotchDropEnabled)
-            || NotchSupport.revealsShelfDrag()
 
         if needsMonitor {
             gestureMonitor.start()
@@ -230,12 +228,6 @@ final class ShelfService: ObservableObject {
         gestureMonitor.onSummonAtCursor = { [weak self] in
             self?.summonAtCursor()
         }
-        gestureMonitor.onNotchDropped = { [weak self] point in
-            guard let self else { return }
-            NotchService.shared.suppressHoverForExternalNotchDrop()
-            let session = self.createShelf(atCursor: point)
-            _ = self.acceptDrop(NSPasteboard(name: .drag), into: session)
-        }
     }
 
     // MARK: - Shelf Creation, Summoning & Closing
@@ -268,10 +260,6 @@ final class ShelfService: ObservableObject {
 
     func summonAtCursor() {
         guard UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled) else { return }
-        if NotchSupport.routesShelf() {
-            let _ = NotchService.shared.openShelf(toggle: false)
-            return
-        }
         let point = NSEvent.mouseLocation
         // If there is already an empty floating shelf near the cursor, bring it forward.
         if let existingEmpty = sessions.first(where: { $0.items.isEmpty && $0.dockedEdge == nil }),
@@ -286,10 +274,6 @@ final class ShelfService: ObservableObject {
 
     func summon() {
         guard UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled) else { return }
-        if NotchSupport.routesShelf() {
-            let _ = NotchService.shared.openShelf(toggle: false)
-            return
-        }
         if let visible = sessions.last(where: { controllers[$0.id]?.panel.isVisible == true }) {
             controllers[visible.id]?.expandDocked(makeKey: true)
             controllers[visible.id]?.show()
@@ -299,10 +283,6 @@ final class ShelfService: ObservableObject {
     }
 
     func toggle() {
-        if NotchSupport.routesShelf() {
-            let _ = NotchService.shared.openShelf(toggle: true)
-            return
-        }
         let anyVisible = sessions.contains { controllers[$0.id]?.panel.isVisible == true }
         if anyVisible {
             hideAllWindows()
@@ -312,10 +292,6 @@ final class ShelfService: ObservableObject {
     }
 
     func expandDocked() {
-        if NotchSupport.routesShelf() {
-            let _ = NotchService.shared.openShelf(toggle: false)
-            return
-        }
         if let docked = sessions.first(where: { $0.dockedEdge != nil }),
            let controller = controllers[docked.id] {
             controller.show()
@@ -1054,7 +1030,7 @@ final class ShelfService: ObservableObject {
         }
     }
 
-    // MARK: - Compatibility Facade for Notch, Screenshot, MenuPanel & ShelfTilesView
+    // MARK: - Compatibility Facade for Screenshot, MenuPanel & ShelfTilesView
 
     func removeItem(_ item: Item) {
         removeItem(item.id)
@@ -1186,12 +1162,6 @@ final class ShelfService: ObservableObject {
     func beginInternalDrag(items: [Item], from source: NSWindow?, containsPackageContent: Bool) {
         internalDraggedIDs = items.map(\.id)
         isInternalDragActive = true
-    }
-
-    func internalDragMoved(to screenPoint: NSPoint) {
-        if NotchSupport.revealsShelfDrag() {
-            NotchService.shared.shelfDragMoved(to: screenPoint)
-        }
     }
 
     func completeInternalDrag(dropAccepted: Bool) {

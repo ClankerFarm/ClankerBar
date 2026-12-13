@@ -114,7 +114,7 @@ enum NotchMascotVisitFrequency: String, CaseIterable, Identifiable {
 
 /// A short reaction to something the island saw happen.
 enum NotchMascotReaction: String, CaseIterable {
-    /// Something finished well: an agent's task, a download, a file dropped in.
+    /// Something finished well: an agent's task or a download.
     case celebrate
     /// Plugged in to charge, or petted.
     case love

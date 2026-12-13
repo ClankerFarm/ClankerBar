@@ -524,7 +524,6 @@ enum NotchPresentationProbe {
     /// Every flag `runAndExit` dispatches on, in the order it checks them.
     enum Mode: String, CaseIterable {
         case standard = "--notch-presentation-test"
-        case mediaLayout = "--media-layout"
         case missionControl = "--mission-control"
         case previewNotice = "--preview-notice"
         case profileOnly = "--profile-only"
@@ -543,7 +542,6 @@ enum NotchPresentationProbe {
             guard let index = arguments.firstIndex(of: mode.rawValue) else { continue }
             switch mode {
             case .standard: continue
-            case .mediaLayout: NotchMediaPresentationProbe.runAndExit()
             case .missionControl: runMissionControlAndExit()
             case .previewNotice:
                 guard arguments.indices.contains(index + 1) else {
@@ -973,30 +971,6 @@ enum NotchPresentationProbe {
         // content must never be resized with the window around it.
         if stageChanged { failures.append("the content stage changed with the window or did not cover it") }
         if maxContentError > 0.5 { failures.append("content detached from window top: \(maxContentError)") }
-        let pasteboard = NSPasteboard.withUniqueName()
-        let fixture = URL(fileURLWithPath: "/tmp/notch-presentation-probe.txt")
-        pasteboard.writeObjects([fixture as NSURL])
-        if host.beginProbeDrop(pasteboard) != [] { failures.append("disabled file target accepted a drop") }
-        var entered = 0
-        var accepted = 0
-        host.setFileDropActions(NotchFileDropActions(
-            canAccept: { $0.availableType(from: [.fileURL]) != nil },
-            enter: { _ in entered += 1; host.present(size: geometry.expanded, geometry: geometry, animated: true, usesGlass: true) },
-            accept: { board in
-                guard board.string(forType: .fileURL) == fixture.absoluteString else { return false }
-                accepted += 1
-                return true
-            }, exit: {}))
-        if host.beginProbeDrop(pasteboard, localSource: true) != [] { failures.append("file target stole an internal reorder") }
-        if host.beginProbeDrop(pasteboard) != .copy { failures.append("file URL was refused") }
-        advance(0.07)
-        if !host.finishProbeDrop(pasteboard) || accepted != 1 || entered != 1 {
-            failures.append("drop was lost while the native window expanded")
-        }
-        if host.finishProbeDrop(pasteboard) { failures.append("one drag was accepted twice") }
-        host.setFileDropActions(nil)
-        if host.beginProbeDrop(pasteboard) != [] { failures.append("disabled target retained its drop handler") }
-        pasteboard.releaseGlobally()
         host.present(size: geometry.peek, geometry: geometry, animated: false, usesGlass: true)
         if !matchesNativeFrame(host.panel.frame, geometry.frame(for: geometry.peek))
             || host.panel.contentView?.layer?.mask?.animation(forKey: "notch.resize") != nil {
@@ -1266,7 +1240,7 @@ enum NotchPresentationProbe {
             }
             traveller.close()
         }
-        print("NOTCH PROBE \(failures.isEmpty ? "OK" : "FAILED") samples=\(samples) openingNativeResizes=\(openingResizes) repeatedUpdates=1000 fileDrops=\(accepted) topError=\(maxAnchorError) contentError=\(maxContentError) timerTransitions=\(timerTransitions) displayMoves=\(displayMoves)")
+        print("NOTCH PROBE \(failures.isEmpty ? "OK" : "FAILED") samples=\(samples) openingNativeResizes=\(openingResizes) repeatedUpdates=1000 topError=\(maxAnchorError) contentError=\(maxContentError) timerTransitions=\(timerTransitions) displayMoves=\(displayMoves)")
         failures.forEach { print($0) }
         exit(failures.isEmpty ? 0 : 1)
     }

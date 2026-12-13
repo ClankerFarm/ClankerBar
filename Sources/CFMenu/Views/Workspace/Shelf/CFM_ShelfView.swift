@@ -100,36 +100,23 @@ struct ShelfRootContainerView: View {
 
     private var compactCardContent: some View {
         VStack(spacing: 0) {
-            ShelfWindowDragHandle(controller: controller)
-                .frame(height: 8)
-
             compactHeader
                 .frame(height: 22)
                 .padding(.horizontal, 10)
+                .padding(.top, 8)
 
             if session.items.isEmpty {
                 emptyStateView
             } else {
-                VStack(spacing: 0) {
-                    ShelfWindowDragHandle(controller: controller)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 4, maxHeight: .infinity)
-                    HStack(spacing: 0) {
-                        ShelfWindowDragHandle(controller: controller)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        fannedStackView
-                        ShelfWindowDragHandle(controller: controller)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    .frame(height: 86)
-                    ShelfWindowDragHandle(controller: controller)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 4, maxHeight: .infinity)
-                }
+                fannedStackView
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             compactFooter
         }
+        // One continuous surface behind the card. Controls, Restore and the
+        // file stack get first refusal, including on a non-key shelf.
+        .background(ShelfWindowDragHandle(controller: controller))
         .overlay(alignment: .bottom) {
             if let message = session.statusMessage {
                 Text(message)
@@ -176,7 +163,6 @@ struct ShelfRootContainerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(ShelfWindowDragHandle(controller: controller))
 
             Button {
                 session.isPinned.toggle()
@@ -225,7 +211,6 @@ struct ShelfRootContainerView: View {
             .padding(.bottom, hasRecent ? 24 : 0)
             .allowsHitTesting(false)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(ShelfWindowDragHandle(controller: controller))
 
             if hasRecent {
                 VStack {
@@ -312,7 +297,6 @@ struct ShelfRootContainerView: View {
         .allowsHitTesting(false)
         .padding(.bottom, 10)
         .padding(.horizontal, 12)
-        .overlay(ShelfWindowDragHandle(controller: controller))
     }
 
     private var recentActionsOverlay: some View {
@@ -471,6 +455,12 @@ private struct ShelfCustomizePopover: View {
 
 struct ShelfWindowDragHandle: NSViewRepresentable {
     weak var controller: ShelfWindowController?
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ShelfWindowDragNSView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height,
+              width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: width, height: height)
+    }
 
     func makeNSView(context: Context) -> ShelfWindowDragNSView {
         let view = ShelfWindowDragNSView()

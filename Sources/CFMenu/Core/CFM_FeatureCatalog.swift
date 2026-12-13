@@ -423,7 +423,7 @@ extension AppFeature {
     /// never used. Each one does nothing until its own switch is on, and no
     /// other feature leans on it while it is off. Features that lend a part
     /// of themselves elsewhere stay out even when off: the Dynamic Island,
-    /// the shelf behind the island's file tray, the radial menu, and the
+    /// the shelf used by Downloads, the radial menu, and the
     /// switcher and text snippets that feed the Command Bar.
     static let offeredWhenNeverSwitchedOn: [AppFeature] = [
         .dockPreview, .dockClick, .windowMaximizer, .autoQuit,

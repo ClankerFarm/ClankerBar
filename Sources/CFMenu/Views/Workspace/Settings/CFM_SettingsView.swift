@@ -617,8 +617,6 @@ struct SettingsView: View {
         case .shortcuts: ShortcutsSettings()
         case .advanced: AdvancedSettings()
         case .about: AboutSettings()
-        case .releaseNotes: ReleaseNotesSettings()
-        case .support: SupportSettings()
         }
     }
 }
@@ -630,8 +628,6 @@ struct UpdatesView: View {
     @ObservedObject private var updates = UpdateService.shared
     @AppStorage(DefaultsKey.autoCheckUpdates) private var autoCheck = true
     @AppStorage(DefaultsKey.includeBetaUpdates) private var includeBetas = false
-    @AppStorage(DefaultsKey.showReleaseNotesBeforeUpdate) private var showReleaseNotesFirst = true
-    @AppStorage(DefaultsKey.releaseNotesOnUpdate) private var showWhatsNewAfter = true
 
     var body: some View {
         Section(l10n.s.updatesSection) {
@@ -648,16 +644,6 @@ struct UpdatesView: View {
                     }
                 SettingsCaptionText(l10n.s.includeBetaUpdatesCaption)
             }
-
-            VStack(alignment: .leading, spacing: 4) {
-                let whatsNew = FeatureStrings.whatsNew(l10n.language)
-                Toggle(whatsNew.showPreviewToggle, isOn: $showReleaseNotesFirst)
-                if showWhatsNewAfter {
-                    SettingsCaptionText(whatsNew.showPreviewCaption)
-                }
-            }
-
-            Toggle(l10n.s.releaseNotesOnUpdateToggle, isOn: $showWhatsNewAfter)
 
             statusRow
 
@@ -783,9 +769,6 @@ struct AboutSettings: View {
                 Button(l10n.s.reviewIntro) {
                     appDelegate()?.showOnboarding()
                 }
-                Button(l10n.s.reviewHighlights) {
-                    appDelegate()?.showUpdateHighlights(isReview: true)
-                }
                 Link(l10n.s.viewOnGitHub, destination: AppInfo.repositoryURL)
             }
             Text(AppInfo.copyright)
@@ -794,231 +777,6 @@ struct AboutSettings: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
-    }
-}
-
-// MARK: - Release notes
-
-struct ReleaseNotesSettings: View {
-    @ObservedObject private var l10n = L10n.shared
-    private let notes = ReleaseNotes.current
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(l10n.s.obWhatsNewTitle)
-                    .font(.title2.bold())
-                Text(versionLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 24)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if notes.sections.isEmpty {
-                        fallbackNote
-                    } else {
-                        ForEach(Array(notes.sections.enumerated()), id: \.offset) { _, section in
-                            releaseSection(section)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private var versionLine: String {
-        if let date = notes.date {
-            return "v\(notes.version) · \(date)"
-        }
-        return "v\(notes.version)"
-    }
-
-    private var fallbackNote: some View {
-        HStack(alignment: .top, spacing: 9) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 18, alignment: .center)
-            Text(l10n.s.obWhatsNewFallback)
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func releaseSection(_ section: ReleaseNoteSection) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            if !section.title.isEmpty {
-                Text(section.title.uppercased())
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .tracking(1.2)
-            }
-            ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
-                releaseItem(item, sectionTitle: section.title)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func releaseItem(_ item: ReleaseNoteItem, sectionTitle: String) -> some View {
-        switch item {
-        case let .paragraph(text):
-            Text(text)
-                .font(.system(size: 12.8))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-        case let .bullet(text):
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: iconName(for: sectionTitle))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 18, alignment: .center)
-                Text(text)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        case let .image(image):
-            if let nsImage = releaseNoteImage(image) {
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(.quaternary, lineWidth: 1)
-                    )
-                    .accessibilityLabel(image.alt)
-                    .padding(.leading, 27)
-            }
-        }
-    }
-
-    private func releaseNoteImage(_ image: ReleaseNoteImage) -> NSImage? {
-        var path = image.path
-        if let resourcesRange = path.range(of: "Resources/") {
-            path = String(path[resourcesRange.lowerBound...])
-        }
-        if path.hasPrefix("Resources/") {
-            path.removeFirst("Resources/".count)
-        }
-        let nsPath = path as NSString
-        let ext = nsPath.pathExtension
-        let name = (nsPath.deletingPathExtension as NSString).lastPathComponent
-        let directory = nsPath.deletingLastPathComponent
-        guard !name.isEmpty, !ext.isEmpty else { return nil }
-        let subdirectory = directory.isEmpty || directory == "." ? nil : directory
-        guard let url = Bundle.main.url(forResource: name,
-                                        withExtension: ext,
-                                        subdirectory: subdirectory) else { return nil }
-        return NSImage(contentsOf: url)
-    }
-
-    private func iconName(for title: String) -> String {
-        switch title.lowercased() {
-        case "added": return "plus.circle.fill"
-        case "changed": return "slider.horizontal.3"
-        case "fixed": return "checkmark.circle.fill"
-        default: return "circle.fill"
-        }
-    }
-}
-
-// MARK: - Support
-
-struct SupportSettings: View {
-    @ObservedObject private var l10n = L10n.shared
-    @Environment(\.openURL) private var openURL
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var donateThanksText: String {
-        let thanks = l10n.s.donateThanks
-        return colorScheme == .dark
-            ? thanks.replacingOccurrences(of: "🖤", with: "🤍")
-            : thanks
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .fill(Theme.spaceGradient)
-                        .frame(width: 78, height: 78)
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 29, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-
-                VStack(spacing: 7) {
-                    Text(l10n.s.donateHeading)
-                        .font(.title2.bold())
-                        .multilineTextAlignment(.center)
-                    Text(l10n.s.donateMessage)
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 460)
-                }
-
-                Button {
-                    openURL(AppInfo.repositoryURL)
-                } label: {
-                    Label(AppInfo.name, systemImage: "chevron.left.forwardslash.chevron.right")
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.yellow)
-                        .frame(width: 38, height: 38)
-                        .background(Circle().fill(Color.yellow.opacity(0.14)))
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(l10n.s.supportIntroStarMessage)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Button {
-                            openURL(AppInfo.repositoryURL)
-                        } label: {
-                            Label(l10n.s.supportIntroStarButton, systemImage: "star.fill")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(16)
-                .frame(maxWidth: 510)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(nsColor: .controlBackgroundColor))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.45))
-                )
-
-                Text(donateThanksText)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 26)
-        }
     }
 }
 

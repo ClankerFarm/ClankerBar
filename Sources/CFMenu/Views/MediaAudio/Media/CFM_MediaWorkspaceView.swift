@@ -59,7 +59,6 @@ struct MediaWorkspaceView: View {
     @ObservedObject private var featureRuntime = FeatureRuntime.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.notchPresentation) private var inNotch
-    @Environment(\.notchSettingsPreview) private var notchPreview
 
     @AppStorage(DefaultsKey.mediaLastTool) private var toolRaw = MediaTool.videoCompressor.rawValue
     @AppStorage(DefaultsKey.mediaVideoQuality) private var videoQuality = 0.68
@@ -129,10 +128,10 @@ struct MediaWorkspaceView: View {
 
     var compact: Bool
     var onClose: (() -> Void)?
+    private var acceptsDirectDrops: Bool { !inNotch }
     private let initialInputs: [URL]
     private let initialTool: MediaTool?
     private let host: MediaWorkspaceHost?
-    private let acceptsDirectDrops: Bool
     private let preservesServiceState: Bool
     private let onContentHeightChange: ((CGFloat) -> Void)?
     private let onToolChange: (() -> Void)?
@@ -141,7 +140,7 @@ struct MediaWorkspaceView: View {
     init(compact: Bool, onClose: (() -> Void)? = nil,
          media: MediaService = .shared, initialInputs: [URL] = [],
          initialTool: MediaTool? = nil, preservesServiceState: Bool = false,
-         acceptsDirectDrops: Bool = true, workspace: MediaWorkspaceSelection? = nil,
+         workspace: MediaWorkspaceSelection? = nil,
          host: MediaWorkspaceHost? = nil,
          onContentHeightChange: ((CGFloat) -> Void)? = nil,
          onToolChange: (() -> Void)? = nil,
@@ -149,7 +148,6 @@ struct MediaWorkspaceView: View {
         self.compact = compact
         self.onClose = onClose
         self.media = media
-        self.acceptsDirectDrops = acceptsDirectDrops
         self.initialInputs = initialInputs
         self.initialTool = initialTool
         self.host = host
@@ -207,9 +205,6 @@ struct MediaWorkspaceView: View {
     var body: some View {
         layout
         .onAppear {
-            if inNotch && acceptsDirectDrops && !notchPreview {
-                NotchService.shared.directMediaDropWorkspace = workspace
-            }
             if !workspace.loadedInitialInputs {
                 workspace.loadedInitialInputs = true
                 // The saved preference seeds a panel only once. Its selection
@@ -240,10 +235,6 @@ struct MediaWorkspaceView: View {
         }
         .onDisappear {
             workspace.pendingDrop = nil
-            if inNotch && acceptsDirectDrops && !notchPreview,
-               NotchService.shared.directMediaDropWorkspace === workspace {
-                NotchService.shared.directMediaDropWorkspace = nil
-            }
             mediaDefaultsTask?.cancel()
             workspace.durationLoading.cancel()
             cancelVideoImport()

@@ -232,9 +232,6 @@ enum DefaultsKey {
     static let shelfShakeSensitivity = "shelfShakeSensitivity"
     static let shelfModifierTriggerEnabled = "shelfModifierTriggerEnabled"
     static let shelfModifierTriggerKey = "shelfModifierTriggerKey"
-    static let notchFileDropEnabled = "notchFileDropEnabled"
-    static let shelfNotchDropEnabled = "shelfNotchDropEnabled"
-    static let shelfNotchDropHighlight = "shelfNotchDropHighlight"
     static let shelfDefaultLocation = "shelfDefaultLocation"
     static let shelfOutboundDragBehavior = "shelfOutboundDragBehavior"
     static let shelfAlwaysCopyOnDrag = "shelfAlwaysCopyOnDrag"
@@ -912,8 +909,6 @@ enum DefaultsKey {
     static let notchRestingGlass = "notchRestingGlass"
     static let notchRestingGlassTint = "notchRestingGlassTint"
     static let notchRestingGlassFrost = "notchRestingGlassFrost"
-    static let notchShelf = "notchShelf"
-    static let notchDragReveal = "notchDragReveal"
     static let notchCaptureControls = "notchCaptureControls"
     static let notchQuickPanel = "notchQuickPanel"
     static let notchAppPanel = "notchAppPanel"
@@ -1459,9 +1454,6 @@ enum Defaults {
         DefaultsKey.shelfShakeSensitivity: "normal",
         DefaultsKey.shelfModifierTriggerEnabled: false,
         DefaultsKey.shelfModifierTriggerKey: "command",
-        DefaultsKey.notchFileDropEnabled: true,
-        DefaultsKey.shelfNotchDropEnabled: false,
-        DefaultsKey.shelfNotchDropHighlight: "hover",
         DefaultsKey.shelfDefaultLocation: "cursor",
         DefaultsKey.shelfOutboundDragBehavior: "automatic",
         DefaultsKey.shelfAlwaysCopyOnDrag: false,
@@ -1569,8 +1561,6 @@ enum Defaults {
         DefaultsKey.notchRestingGlass: false,
         DefaultsKey.notchRestingGlassTint: NotchRestingGlass.defaultTint,
         DefaultsKey.notchRestingGlassFrost: NotchRestingGlass.defaultFrost,
-        DefaultsKey.notchShelf: true,
-        DefaultsKey.notchDragReveal: true,
         DefaultsKey.notchCaptureControls: true,
         DefaultsKey.notchQuickPanel: true,
         DefaultsKey.notchAppPanel: false,
@@ -2147,7 +2137,6 @@ enum Defaults {
         migrateNotchWatchAvailability(in: defaults)
         defaults.register(defaults: registeredDefaults)
         defaults.register(defaults: AppFeature.availabilityDefaults)
-        migrateNotchFileDropForShelf(in: defaults)
         installCompanionForBetaCommandBar(in: defaults)
         migrateLegacyMenuBarTemperatureMetric(in: defaults)
         migrateLegacySwitcherWindowShortcut(in: defaults)
@@ -2361,13 +2350,6 @@ enum Defaults {
         defaults.set(true, forKey: DefaultsKey.notchMascotBetaInstalled)
         defaults.set(true, forKey: AppFeature.notchMascot.availabilityKey)
         defaults.set(true, forKey: DefaultsKey.notchMascotEnabled)
-    }
-
-    static func migrateNotchFileDropForShelf(in defaults: UserDefaults) {
-        if defaults.bool(forKey: DefaultsKey.shelfNotchDropEnabled),
-           defaults.bool(forKey: DefaultsKey.notchFileDropEnabled) {
-            defaults.set(false, forKey: DefaultsKey.notchFileDropEnabled)
-        }
     }
 
     /// The downloads cleanup for a messaging app used to sit in Cleaner for

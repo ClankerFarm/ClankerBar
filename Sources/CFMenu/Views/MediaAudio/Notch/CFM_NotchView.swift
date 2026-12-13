@@ -103,30 +103,6 @@ struct NotchView: View {
             } else {
                 expanded
             }
-        } else if service.dragPlaceholder {
-            Group {
-                if service.mascotOn {
-                    // The companion stands by the hint and watches the file come.
-                    HStack(spacing: 8) {
-                        NotchMascotView(look: NotchMascotSupport.look(), size: 20, followsDrag: true)
-                            .frame(width: 20, height: 20)
-                            .accessibilityHidden(true)
-                        Text(text.dropHint)
-                    }
-                } else {
-                    Label(text.dropHint, systemImage: "tray.and.arrow.down")
-                }
-            }
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(.white.opacity(0.24),
-                                      style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                        .allowsHitTesting(false)
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, service.geometry.safeContentTop)
         } else if let notice = service.stripNotice {
             if service.noticeExpanded, let content = notice.notification {
                 NotchNotificationPreviewView(notice: notice, content: content, service: service)
@@ -284,7 +260,7 @@ struct NotchView: View {
         let expandedSize = service.expandedSize(for: pageSize)
         let band = NotchBand(geometry: geometry, contentWidth: contentSize.width)
         let feedback = headerFeedback
-        let readsBelow = feedback != nil && levelBelow && !service.choosingFileDropDestination
+        let readsBelow = feedback != nil && levelBelow
             && service.levelRowFits(pageHeight: pageSize.height)
         let topFeedback = readsBelow ? nil : feedback
         let bottomFeedback = readsBelow ? feedback : nil
@@ -473,9 +449,6 @@ struct NotchView: View {
             size.height = max(size.height, NotchLayout.musicPlayerHeight(band: service.expandedGeometry.musicBandHeight,
                                                                          playing: music.playback != nil,
                                                                          showVolume: service.musicShowsVolume))
-        case .files:
-            // One shelf tile and its vertical insets; the actions are in the top row.
-            size.height = max(size.height, 88 + 8)
         default: break
         }
         return size
@@ -566,7 +539,6 @@ struct NotchView: View {
                     RecentCapturesView(onClose: nil, notchSize: pageSize)
                         .notchBand(trailing: { NotchClearCapturesButton() })
                 }
-            case .files: NotchFilesView(service: service)
             case .system:
                 NotchSystemView(size: pageSize) { service.showMetric($0) }
             // The launcher hands the row its own controls, which a row set
@@ -794,7 +766,6 @@ extension NotchModule: PanelOrderItem {
         case .music: return FeatureStrings.radialMenu(language).mediaNowPlaying
         case .clipboard: return FeatureStrings.clipboard(language).title
         case .captures: return FeatureStrings.recentCaptures(language).title
-        case .files: return FeatureStrings.notch(language).files
         case .system: return FeatureStrings.notch(language).system
         case .tools: return FeatureStrings.notch(language).tools
         case .scratchpad: return FeatureStrings.scratchpad(language).pageTitle

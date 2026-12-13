@@ -2,6 +2,12 @@
 
 All notable changes to `ClankerBar` will be documented in this file.
 
+## [0.3.6-beta.1] - 2026-12-13
+
+- Drag the Shelf by its background, header or title. Dragging the file stack still moves files.
+- Removed Dynamic Island file drop and the Files page. Shelf opens in its own window.
+- Removed What’s New and Support from Settings.
+
 ## [0.3.5] - 2026-12-10
 
 - Shelf and update improvements.

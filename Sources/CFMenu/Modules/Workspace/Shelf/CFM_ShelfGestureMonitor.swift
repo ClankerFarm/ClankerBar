@@ -2,18 +2,14 @@
 // Copyright (c) 2026 ClankerFarm
 
 import AppKit
-import SwiftUI
 
 /// Passive global mouse & modifier monitor that triggers shelves on:
 /// 1. Shake gesture while dragging
 /// 2. Holding a configured modifier key while dragging
-/// 3. Dragging into the MacBook notch region (when enabled and not routed to the Notch Island)
 ///
 /// Requires zero Accessibility permissions.
 final class ShelfGestureMonitor {
     var onSummonAtCursor: (() -> Void)?
-    var onNotchDropHoverChanged: ((Bool, NSRect?) -> Void)?
-    var onNotchDropped: ((NSPoint) -> Void)?
     var isInternalDragActive: (() -> Bool)?
     var isWindowDragActive: (() -> Bool)?
     var isExcludedApp: ((String?) -> Bool)?
@@ -41,10 +37,6 @@ final class ShelfGestureMonitor {
     // Modifier key trigger
     private var modifierTimer: DispatchWorkItem?
     private var triggeredByModifierInCurrentDrag = false
-
-    // Notch highlight state
-    private var notchOverlayWindow: ShelfNotchHighlightWindow?
-    private var isHoveringNotch = false
 
     func start() {
         stop()
@@ -112,13 +104,6 @@ final class ShelfGestureMonitor {
             }
 
             let mouseLocation = NSEvent.mouseLocation
-            if NotchSupport.revealsShelfDrag() {
-                NotchService.shared.fileDragChanged(
-                    true,
-                    internalDrag: isInternalDragActive?() ?? false
-                )
-            }
-
             guard dragActive, !(isInternalDragActive?() ?? false) else {
                 lastDragLocation = mouseLocation
                 return
@@ -136,12 +121,6 @@ final class ShelfGestureMonitor {
                 }
             }
 
-            if defaults.bool(forKey: DefaultsKey.shelfNotchDropEnabled) {
-                updateNotchDragHover(at: mouseLocation)
-            } else {
-                hideNotchOverlay()
-            }
-
             lastDragLocation = mouseLocation
 
         case .flagsChanged:
@@ -155,16 +134,6 @@ final class ShelfGestureMonitor {
             }
 
         case .leftMouseUp:
-            if dragActive {
-                let mouseLocation = NSEvent.mouseLocation
-                if isHoveringNotch,
-                   defaults.bool(forKey: DefaultsKey.shelfNotchDropEnabled) {
-                    onNotchDropped?(mouseLocation)
-                }
-            }
-            if NotchSupport.revealsShelfDrag() {
-                NotchService.shared.fileDragChanged(false, internalDrag: false)
-            }
             resetDragState()
 
         default:
@@ -183,7 +152,6 @@ final class ShelfGestureMonitor {
         modifierTimer?.cancel()
         modifierTimer = nil
         triggeredByModifierInCurrentDrag = false
-        hideNotchOverlay()
     }
 
     // MARK: - Shake Detection
@@ -267,107 +235,5 @@ final class ShelfGestureMonitor {
             modifierTimer?.cancel()
             modifierTimer = nil
         }
-    }
-
-    // MARK: - Notch Drop Zone
-
-    private func updateNotchDragHover(at point: NSPoint) {
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }),
-              let notchRect = notchRect(for: screen) else {
-            hideNotchOverlay()
-            return
-        }
-
-        let hitRect = notchRect.insetBy(dx: -36, dy: -28)
-        let hovered = hitRect.contains(point)
-        isHoveringNotch = hovered
-
-        let modeRaw = UserDefaults.standard.string(forKey: DefaultsKey.shelfNotchDropHighlight) ?? ShelfNotchHighlightMode.hover.rawValue
-        let mode = ShelfNotchHighlightMode(rawValue: modeRaw) ?? .hover
-
-        switch mode {
-        case .never:
-            hideNotchOverlay(keepHoverState: true)
-        case .hover:
-            if hovered {
-                showNotchOverlay(around: notchRect, active: true)
-            } else {
-                hideNotchOverlay(keepHoverState: true)
-            }
-        case .always:
-            showNotchOverlay(around: notchRect, active: hovered)
-        }
-        onNotchDropHoverChanged?(hovered, notchRect)
-    }
-
-    private func notchRect(for screen: NSScreen) -> NSRect? {
-        let topInset = screen.safeAreaInsets.top
-        guard topInset > 0,
-              let left = screen.auxiliaryTopLeftArea,
-              let right = screen.auxiliaryTopRightArea else {
-            return nil
-        }
-        let width = max(120, right.minX - left.maxX)
-        let x = left.maxX
-        let y = screen.frame.maxY - topInset
-        return NSRect(x: x, y: y, width: width, height: topInset)
-    }
-
-    private func showNotchOverlay(around rect: NSRect, active: Bool) {
-        let targetFrame = NSRect(
-            x: rect.minX - 18,
-            y: rect.minY - 10,
-            width: rect.width + 36,
-            height: rect.height + 10
-        )
-        if notchOverlayWindow == nil {
-            notchOverlayWindow = ShelfNotchHighlightWindow(contentRect: targetFrame)
-        }
-        notchOverlayWindow?.setFrame(targetFrame, display: true)
-        notchOverlayWindow?.setHighlighted(active)
-        notchOverlayWindow?.orderFrontRegardless()
-    }
-
-    private func hideNotchOverlay(keepHoverState: Bool = false) {
-        if !keepHoverState {
-            isHoveringNotch = false
-        }
-        notchOverlayWindow?.orderOut(nil)
-    }
-}
-
-private final class ShelfNotchHighlightWindow: NSPanel {
-    private let borderLayer = CAShapeLayer()
-
-    init(contentRect: NSRect) {
-        super.init(
-            contentRect: contentRect,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false
-        ignoresMouseEvents = true
-        level = .statusBar + 2
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-
-        let host = NSView(frame: NSRect(origin: .zero, size: contentRect.size))
-        host.wantsLayer = true
-        host.autoresizingMask = [.width, .height]
-        borderLayer.lineWidth = 2
-        borderLayer.cornerRadius = 14
-        borderLayer.fillColor = NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor
-        borderLayer.strokeColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
-        host.layer?.addSublayer(borderLayer)
-        contentView = host
-    }
-
-    func setHighlighted(_ active: Bool) {
-        borderLayer.frame = contentView?.bounds ?? .zero
-        borderLayer.path = CGPath(roundedRect: borderLayer.bounds.insetBy(dx: 2, dy: 2), cornerWidth: 14, cornerHeight: 14, transform: nil)
-        borderLayer.fillColor = NSColor.controlAccentColor.withAlphaComponent(active ? 0.30 : 0.14).cgColor
-        borderLayer.strokeColor = NSColor.controlAccentColor.withAlphaComponent(active ? 0.95 : 0.65).cgColor
     }
 }

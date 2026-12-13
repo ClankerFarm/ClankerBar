@@ -164,7 +164,6 @@ struct NotchPagePreview: View {
         case .clipboard: NotchClipboardView(service: notch, size: size)
         case .captures:
             RecentCapturesView(onClose: nil, notchSize: size).notchBand(trailing: { NotchClearCapturesButton() })
-        case .files: NotchFilesView(service: notch)
         case .system: NotchSystemView(size: size) { _ in }
         case .tools: QuickLauncherView(notchSize: size)
         case .scratchpad: NotchScratchpadStill()
@@ -393,7 +392,6 @@ extension NotchModule {
         case .music: return .pink
         case .clipboard: return .brown
         case .captures: return .indigo
-        case .files: return .cyan
         case .system: return .green
         case .tools: return .gray
         case .calendar: return .red

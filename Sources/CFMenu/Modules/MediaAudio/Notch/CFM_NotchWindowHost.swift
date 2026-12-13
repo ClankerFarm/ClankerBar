@@ -5,14 +5,6 @@ import AppKit
 import SwiftUI
 import QuartzCore
 
-struct NotchFileDropActions {
-    let canAccept: (NSPasteboard) -> Bool
-    let enter: (NSPasteboard) -> Void
-    let accept: (NSPasteboard) -> Bool
-    let exit: () -> Void
-    var update: ((CGPoint) -> Bool)? = nil
-}
-
 /// `depart` keeps the leaving content on screen while the shape closes
 /// around it, fading out before the next content takes its place.
 /// `slideNext` and `slidePrevious` replace a page with its neighbour in the
@@ -653,7 +645,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         for action in actions { DispatchQueue.main.async(execute: action) }
     }
 
-    /// The stationary island must stay on Show Desktop for file drops, but it
+    /// The stationary island must stay on Show Desktop, but it
     /// covers desktop names in Mission Control. A full-screen overview window
     /// is the cheap hint, and the frame probe, which waits on the window
     /// server, runs only while one is up or the island is concealed.
@@ -781,7 +773,6 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         return container.motion.contains(container.quickView.convert(panel.convertPoint(fromScreen: screenPoint), from: nil))
     }
 
-    func setFileDropActions(_ actions: NotchFileDropActions?) { canvas.setFileDropActions(actions) }
 
     func setActivationArea(_ rect: CGRect, title: String, willPress: @escaping () -> Void, activate: @escaping () -> Void) {
         canvas.setActivationArea(rect, title: title, willPress: willPress, activate: activate)
@@ -854,11 +845,6 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         let row = view.isFlipped ? point.y : view.bounds.height - point.y
         return bitmap.colorAt(x: Int(point.x * scale), y: Int(row * scale))?.alphaComponent
     }
-
-    func beginProbeDrop(_ pasteboard: NSPasteboard, localSource: Bool = false) -> NSDragOperation {
-        canvas.beginDrop(pasteboard, localSource: localSource)
-    }
-    func finishProbeDrop(_ pasteboard: NSPasteboard) -> Bool { canvas.finishDrop(pasteboard) }
 #endif
 
     /// The area reserved for the island inside the window.
@@ -1222,8 +1208,6 @@ private final class NotchCanvas: NSView {
     /// Where it stands: its centre's offset from the display's centre, its
     /// centre's height from the top, and its size.
     private var mascotBridgeSpot: (offset: CGFloat, baseline: CGFloat, size: CGFloat)?
-    private var dropActions: NotchFileDropActions?
-    private var acceptingDrag = false
     private var contentSize: CGSize
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -1341,62 +1325,6 @@ private final class NotchCanvas: NSView {
     var outlineProbeAllRound: Bool {
         guard let mask = edge.mask else { return true }
         return mask.frame.minY < -edge.lineWidth
-    }
-
-    func setFileDropActions(_ actions: NotchFileDropActions?) {
-        let wasEnabled = dropActions != nil
-        dropActions = actions
-        guard wasEnabled != (actions != nil) else { return }
-        unregisterDraggedTypes()
-        if actions != nil { registerForDraggedTypes(ShelfService.tileDropTypes) }
-        else { acceptingDrag = false }
-    }
-
-    func beginDrop(_ pasteboard: NSPasteboard, localSource: Bool) -> NSDragOperation {
-        // In-app tile drags keep their own reorder/merge destinations. This
-        // stable native view receives external drops while its content expands.
-        acceptingDrag = !localSource && dropActions?.canAccept(pasteboard) == true
-        if acceptingDrag { dropActions?.enter(pasteboard) }
-        return acceptingDrag ? .copy : []
-    }
-
-    func finishDrop(_ pasteboard: NSPasteboard) -> Bool {
-        guard acceptingDrag else { return false }
-        defer { acceptingDrag = false; dropActions?.exit() }
-        return dropActions?.accept(pasteboard) == true
-    }
-
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        draggingUpdated(sender)
-    }
-
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard containsVisiblePoint(convert(sender.draggingLocation, from: nil)) else {
-            if acceptingDrag { acceptingDrag = false; dropActions?.exit() }
-            return []
-        }
-        let operation = acceptingDrag ? .copy : beginDrop(sender.draggingPasteboard, localSource: sender.draggingSource != nil)
-        if acceptingDrag, dropActions?.update?(convert(sender.draggingLocation, from: nil)) == false { return [] }
-        return operation
-    }
-
-    override func draggingExited(_ sender: NSDraggingInfo?) {
-        acceptingDrag = false
-        dropActions?.exit()
-    }
-
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard containsVisiblePoint(convert(sender.draggingLocation, from: nil)) else {
-            acceptingDrag = false
-            dropActions?.exit()
-            return false
-        }
-        if acceptingDrag, dropActions?.update?(convert(sender.draggingLocation, from: nil)) == false {
-            acceptingDrag = false
-            dropActions?.exit()
-            return false
-        }
-        return finishDrop(sender.draggingPasteboard)
     }
 
 #if CFMENU_DEVELOPMENT

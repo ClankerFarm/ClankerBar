@@ -38,7 +38,9 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
     private var dockCollapseWorkItem: DispatchWorkItem?
     private var instantActionsPanel: ShelfInstantActionsPanel?
     private var isPointerInside = false
-    private var isUserDraggingWindow = false
+    private var dragStartOrigin: NSPoint?
+    private var isUserDraggingWindow: Bool { dragStartOrigin != nil }
+    private var dragEndTimer: Timer?
     private var isSnapping = false
     private var preDockFrame: NSRect?
     private var preDetailOrigin: NSPoint?
@@ -93,6 +95,7 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
+        endWindowDrag(cancelled: true)
         cancelTimers()
         hideInstantActions()
         panel.orderOut(nil)
@@ -306,9 +309,7 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
     // MARK: - Pointer, Dragging & Snapping
 
     func setPointerInside(_ inside: Bool) {
-        if !inside && isUserDraggingWindow {
-            return
-        }
+        guard !isUserDraggingWindow else { return }
         isPointerInside = inside
         withAnimation(.easeInOut(duration: 0.14)) {
             session.isHovered = inside
@@ -335,81 +336,55 @@ final class ShelfWindowController: NSObject, NSWindowDelegate {
         cancelTimers()
         hideInstantActions()
 
-        var startMouse = NSEvent.mouseLocation
-        var startOrigin = panel.frame.origin
-        var didMove = false
-
-        isUserDraggingWindow = true
+        dragStartOrigin = panel.frame.origin
         ShelfService.shared.beginWindowDrag()
         NSCursor.closedHand.push()
-        defer {
-            NSCursor.pop()
-            isUserDraggingWindow = false
-            ShelfService.shared.endWindowDrag()
-            setPointerInside(panel.isVisible && panel.frame.contains(NSEvent.mouseLocation))
-            if didMove {
-                finishInteractiveWindowDrag()
-            }
-        }
 
-        while panel.isVisible {
-            if let nextEvent = NSApp.nextEvent(
-                matching: [.leftMouseDragged, .leftMouseUp],
-                until: Date(timeIntervalSinceNow: 0.1),
-                inMode: .eventTracking,
-                dequeue: true
-            ) {
-                if nextEvent.type == .leftMouseUp {
-                    break
-                }
-                let currentMouse = NSEvent.mouseLocation
-                let dx = currentMouse.x - startMouse.x
-                let dy = currentMouse.y - startMouse.y
-                if !didMove && hypot(dx, dy) < 1.5 {
-                    continue
-                }
-                if !didMove {
-                    didMove = true
-                    preDetailOrigin = nil
-                }
-                if session.dockedEdge != nil && !session.isDockExpanded {
-                    if hypot(dx, dy) >= 8 {
-                        session.dockedEdge = nil
-                        session.isDockExpanded = false
-                        session.isRetracted = false
-                        preDockFrame = nil
-                        let size = Self.compactSize
-                        let expandedOrigin = NSPoint(
-                            x: currentMouse.x - size.width / 2,
-                            y: currentMouse.y - size.height / 2
-                        )
-                        panel.setFrame(NSRect(origin: expandedOrigin, size: size), display: true)
-                        startMouse = currentMouse
-                        startOrigin = expandedOrigin
-                    }
-                    continue
-                }
-                panel.setFrameOrigin(NSPoint(x: startOrigin.x + dx, y: startOrigin.y + dy))
-                undockIfDraggedAwayFromEdge()
-            } else if (NSEvent.pressedMouseButtons & 1) == 0 {
-                break
+        // The window server tracks the pointer, including across displays.
+        // AppKit can return before release and consume the mouse-up itself.
+        panel.performDrag(with: initialEvent)
+        guard isUserDraggingWindow else { return }
+        if NSEvent.pressedMouseButtons & 1 == 0 {
+            endWindowDrag()
+            return
+        }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            if NSEvent.pressedMouseButtons & 1 == 0 {
+                self.endWindowDrag()
             }
         }
+        dragEndTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
-    private func undockIfDraggedAwayFromEdge() {
-        let screen = panel.screen ?? NSScreen.main ?? NSScreen.screens.first
-        if let edge = session.dockedEdge, session.isDockExpanded,
-           let visible = screen?.visibleFrame {
-            let draggedOut = (edge == .left && panel.frame.minX > visible.minX + 36)
-                || (edge == .right && panel.frame.maxX < visible.maxX - 36)
-            if draggedOut {
+    private func endWindowDrag(cancelled: Bool = false) {
+        guard let start = dragStartOrigin else { return }
+        dragStartOrigin = nil
+        dragEndTimer?.invalidate()
+        dragEndTimer = nil
+        NSCursor.pop()
+        ShelfService.shared.endWindowDrag()
+        guard !cancelled, panel.isVisible else { return }
+
+        if panel.frame.origin != start {
+            preDetailOrigin = nil
+            if session.dockedEdge != nil {
+                let wasTab = !session.isDockExpanded
                 session.dockedEdge = nil
                 session.isDockExpanded = false
                 session.isRetracted = false
                 preDockFrame = nil
+                if wasTab {
+                    let center = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+                    let size = Self.compactSize
+                    panel.setFrame(NSRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                                          width: size.width, height: size.height), display: true)
+                }
             }
+            finishInteractiveWindowDrag()
         }
+        setPointerInside(panel.frame.contains(NSEvent.mouseLocation))
     }
 
     private func finishInteractiveWindowDrag() {

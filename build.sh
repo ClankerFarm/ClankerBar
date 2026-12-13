@@ -298,7 +298,6 @@ if (( TEST )); then
         Sources/CFMenu/Core/CFM_NotchMascotStrings.swift
         Sources/CFMenu/Modules/Notch/NotchMascotSupport.swift
         Sources/CFMenu/Modules/CommandBar/CommandBarDropletMotion.swift
-        Sources/CFMenu/Modules/Notch/NotchFileToolsSupport.swift
         Sources/CFMenu/Modules/Notch/NotchDownloadSupport.swift
         Sources/CFMenu/Modules/Notch/NotchDownloadProgressObserver.swift
         Sources/CFMenu/Core/CFM_NotchCalendarStrings.swift

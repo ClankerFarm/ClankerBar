@@ -8,7 +8,6 @@ struct ShelfSettings: View {
     @ObservedObject private var shelf = ShelfService.shared
 
     @AppStorage(DefaultsKey.shelfEnabled) private var enabled = false
-    @AppStorage(DefaultsKey.notchShelf) private var opensInIsland = true
 
     // Activation
     @AppStorage(DefaultsKey.shelfShortcutEnabled) private var shortcutEnabled = true
@@ -17,9 +16,6 @@ struct ShelfSettings: View {
     @AppStorage(DefaultsKey.shelfShakeSensitivity) private var shakeSensitivity = ShelfShakeSensitivity.normal.rawValue
     @AppStorage(DefaultsKey.shelfModifierTriggerEnabled) private var modifierEnabled = false
     @AppStorage(DefaultsKey.shelfModifierTriggerKey) private var modifierKey = ShelfModifierTrigger.command.rawValue
-    @AppStorage(DefaultsKey.notchFileDropEnabled) private var islandFileDropEnabled = true
-    @AppStorage(DefaultsKey.shelfNotchDropEnabled) private var notchDropEnabled = false
-    @AppStorage(DefaultsKey.shelfNotchDropHighlight) private var notchDropHighlight = ShelfNotchHighlightMode.hover.rawValue
     @AppStorage(DefaultsKey.shelfDefaultLocation) private var defaultLocation = ShelfDefaultLocation.cursor.rawValue
 
     // Interaction
@@ -44,7 +40,6 @@ struct ShelfSettings: View {
 
     @State private var selectedInstantIDs: Set<String> = []
     @State private var showingAppPicker = false
-    @State private var islandShowsFiles = NotchSupport.showsFiles()
     @State private var tempSizeText = "…"
     @State private var outputSizeText = "…"
 
@@ -81,16 +76,6 @@ struct ShelfSettings: View {
             }
 
             if enabled {
-                if islandShowsFiles {
-                    Section {
-                        Picker(FeatureStrings.notchEditor(l10n.language).destinations, selection: $opensInIsland) {
-                            Text(FeatureStrings.notch(l10n.language).title).tag(true)
-                            Text(FeatureStrings.notchEditor(l10n.language).separate).tag(false)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                }
-
                 activationSection
                 interactionSection
                 instantActionsSection
@@ -102,10 +87,6 @@ struct ShelfSettings: View {
         .onAppear {
             loadInstantActionIDs()
             refreshStorageSizes()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
-            .receive(on: RunLoop.main)) { _ in
-            islandShowsFiles = NotchSupport.showsFiles()
         }
         .sheet(isPresented: $showingAppPicker) {
             appPickerSheet
@@ -145,20 +126,6 @@ struct ShelfSettings: View {
             if modifierEnabled {
                 Picker("Modifier key", selection: $modifierKey) {
                     ForEach(ShelfModifierTrigger.allCases) { item in
-                        Text(item.title).tag(item.rawValue)
-                    }
-                }
-            }
-
-            Toggle("Drop to notch", isOn: $notchDropEnabled)
-                .onChange(of: notchDropEnabled) { _, enabled in
-                    if enabled { islandFileDropEnabled = false }
-                    shelf.syncDragMonitor()
-                    NotchService.shared.syncWithPreferences()
-                }
-            if notchDropEnabled {
-                Picker("Notch highlight", selection: $notchDropHighlight) {
-                    ForEach(ShelfNotchHighlightMode.allCases) { item in
                         Text(item.title).tag(item.rawValue)
                     }
                 }

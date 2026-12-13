@@ -7,7 +7,7 @@ import Foundation
 import CoreGraphics
 
 enum NotchModule: String, CaseIterable, Identifiable {
-    case controls, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch
+    case controls, music, clipboard, captures, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch
     var id: String { rawValue }
 
     var symbol: String {
@@ -21,7 +21,6 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .clipboard: return "doc.on.clipboard"
         case .captures: return "camera.viewfinder"
-        case .files: return "tray.full"
         case .system: return "gauge.with.dots.needle.50percent"
         // The quick panel's own mark; the grid belongs to the sections button.
         case .tools: return AppFeature.quickLauncher.symbolName
@@ -38,7 +37,6 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .music: return "m"
         case .clipboard: return "b"
         case .captures: return "s"
-        case .files: return "f"
         case .system: return "i"
         case .tools: return "t"
         case .calendar: return "a"
@@ -67,7 +65,6 @@ enum NotchModule: String, CaseIterable, Identifiable {
                 || AppFeature.screenRecorder.isAvailable(in: defaults)
                 || AppFeature.screenOCR.isAvailable(in: defaults)
                 || AppFeature.colorPicker.isAvailable(in: defaults)
-        case .files: return AppFeature.shelf.isAvailable(in: defaults)
         case .scratchpad: return AppFeature.scratchpad.isAvailable(in: defaults)
         case .agents: return AppFeature.notchAgents.isAvailable(in: defaults)
         case .watch: return AppFeature.notchWatch.isAvailable(in: defaults)
@@ -2073,26 +2070,6 @@ enum NotchSupport {
             && modules(in: defaults).contains(.clipboard)
     }
 
-    /// Whether the island is on and shows its Files module, whichever window
-    /// the user chose for the shelf.
-    static func showsFiles(in defaults: UserDefaults = .standard) -> Bool {
-        isEnabled(in: defaults) && modules(in: defaults).contains(.files)
-    }
-
-    static func routesShelf(in defaults: UserDefaults = .standard) -> Bool {
-        showsFiles(in: defaults) && defaults.bool(forKey: DefaultsKey.notchShelf)
-    }
-
-    static func allowsFileDrop(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: DefaultsKey.notchFileDropEnabled)
-            && !defaults.bool(forKey: DefaultsKey.shelfNotchDropEnabled)
-    }
-
-    static func revealsShelfDrag(in defaults: UserDefaults = .standard) -> Bool {
-        allowsFileDrop(in: defaults) && routesShelf(in: defaults)
-            && defaults.bool(forKey: DefaultsKey.notchDragReveal)
-    }
-
     static func routesCaptureControls(in defaults: UserDefaults = .standard) -> Bool {
         isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchCaptureControls)
             && modules(in: defaults).contains(.captures)
@@ -2753,22 +2730,17 @@ struct NotchGeometry: Equatable {
                       sliderCount: Int = 2, controlsHaveMusic: Bool = true, musicHasContent: Bool = true,
                       musicShowsVolume: Bool = false,
                       musicExtraHeight: CGFloat = 0,
-                      fileMediaHeight: CGFloat? = nil, systemCards: Int = 6, toolCount: Int? = 8,
+                      systemCards: Int = 6, toolCount: Int? = 8,
                       capturePreviewHeight: CGFloat? = nil,
                       timerHasSession: Bool = false, timerMode: NotchTimerMode = .timer,
                       agentsHeight: CGFloat? = nil) -> CGSize {
         let budget = contentBudget
         let showsCapturePreview = module == .captures && !detail && capturePreviewHeight != nil
-        let showsFileMedia = module == .files && !detail && fileMediaHeight != nil
         let contentHeight: CGFloat
         if detail, !panel, let detailHeight {
             contentHeight = min(pageBudget, max(0, detailHeight) + 4)
         } else if detail || panel {
             contentHeight = pageBudget
-        } else if showsFileMedia {
-            // Measured surfaces keep their own height; the custom limit and
-            // the display bound them below.
-            contentHeight = max(0, fileMediaHeight ?? 0)
         } else if showsCapturePreview {
             contentHeight = max(0, capturePreviewHeight ?? 0) + 4
         } else {
@@ -2809,7 +2781,7 @@ struct NotchGeometry: Equatable {
                 // Only the cards a person chose; a short set leaves a short island.
                 contentHeight = min(budget, agentsHeight.map { $0 > 0 ? $0 : NotchLayout.emptyHeight } ?? budget)
             // Lists and previews fill the chosen content budget.
-            case .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .watch:
+            case .calendar, .clipboard, .captures, .notifications, .downloads, .camera, .scratchpad, .watch:
                 contentHeight = budget
             }
         }

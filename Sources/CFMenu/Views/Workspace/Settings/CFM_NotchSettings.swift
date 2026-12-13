@@ -99,10 +99,6 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchRestingGlass) private var restingGlass = false
     @AppStorage(DefaultsKey.notchRestingGlassTint) private var restingGlassTint = NotchRestingGlass.defaultTint
     @AppStorage(DefaultsKey.notchRestingGlassFrost) private var restingGlassFrost = NotchRestingGlass.defaultFrost
-    @AppStorage(DefaultsKey.notchShelf) private var shelfWindow = true
-    @AppStorage(DefaultsKey.notchFileDropEnabled) private var fileDropEnabled = true
-    @AppStorage(DefaultsKey.shelfNotchDropEnabled) private var shelfNotchDropEnabled = false
-    @AppStorage(DefaultsKey.notchDragReveal) private var dragReveal = true
     @AppStorage(DefaultsKey.notchCaptureControls) private var captureControls = true
     @AppStorage(DefaultsKey.notchQuickPanel) private var quickPanel = true
     @AppStorage(DefaultsKey.notchAppPanel) private var appPanel = false
@@ -133,7 +129,7 @@ struct NotchSettings: View {
          String(cameraEnabled), String(accessoriesEnabled), String(outlineEnabled), String(hideMenuBarGap),
          String(customWidth), String(customHeight), String(cameraFitWidth), String(cameraFitHeight),
          String(capsuleFitWidth), String(capsuleFitHeight), String(capsuleFitDrop), String(hapticFeedback),
-         String(shelfWindow), String(fileDropEnabled), String(shelfNotchDropEnabled), String(dragReveal), String(captureControls), String(quickPanel), String(appPanel),
+         String(captureControls), String(quickPanel), String(appPanel),
          String(hoverExpand), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen),
          String(hoverInFullscreen), String(coversMenus),
          display, silhouette, String(hover), String(closeOnPointerExit), hidden, order, String(volume), String(inputSource),
@@ -525,21 +521,6 @@ struct NotchSettings: View {
                 Button(l10n.s.permissionRequest, action: permissions.requestCamera)
                 Button(l10n.s.permissionOpenSettings, action: permissions.openCameraSettings)
             }
-        case .files:
-            destination(text.files, symbol: "tray.full", value: $shelfWindow, available: AppFeature.shelf.isAvailable)
-            switchRow("tray.and.arrow.down", "Drop files onto Dynamic Island",
-                      caption: shelfNotchDropEnabled ? "Shelf’s Drop to notch is enabled." : nil,
-                      isOn: Binding(get: { fileDropEnabled && !shelfNotchDropEnabled },
-                                    set: { fileDropEnabled = $0 }))
-                .disabled(shelfNotchDropEnabled || !AppFeature.shelf.isAvailable)
-            if shelfWindow, fileDropEnabled, !shelfNotchDropEnabled {
-                switchRow("hand.draw", text.dragReveal, isOn: $dragReveal)
-                    .padding(.leading, settingsRowTextInset)
-            }
-            if fileDropEnabled && !shelfNotchDropEnabled && AppFeature.mediaTools.isAvailable {
-                Text(FeatureStrings.notchFiles(l10n.language).optimizeDropHint)
-                    .font(.caption).foregroundStyle(.secondary)
-            }
         case .clipboard:
             destination(FeatureStrings.clipboard(l10n.language).title, symbol: "doc.on.clipboard", value: $clipboardWindow, available: AppFeature.clipboardHistory.isAvailable)
             switchRow("doc.on.clipboard", text.clipboardActivity, caption: text.privacy, isOn: $clipboard)
@@ -763,7 +744,6 @@ struct NotchSettings: View {
                           isOn: $hidesMenuBarIcon)
                 destination(text.tools, symbol: NotchModule.tools.symbol, value: $quickPanel, available: AppFeature.quickLauncher.isAvailable)
                 destination(FeatureStrings.clipboard(l10n.language).title, symbol: "doc.on.clipboard", value: $clipboardWindow, available: AppFeature.clipboardHistory.isAvailable)
-                destination(text.files, symbol: "tray.full", value: $shelfWindow, available: AppFeature.shelf.isAvailable)
                 destination(text.captures, symbol: "camera.viewfinder", value: $captureControls)
                 destination(FeatureStrings.scratchpad(l10n.language).pageTitle, symbol: "note.text", value: $scratchpad, available: AppFeature.scratchpad.isAvailable)
             }
@@ -901,7 +881,6 @@ struct NotchSettings: View {
         switch module {
         case .controls, .music, .captures, .system: return nil
         case .clipboard: return .clipboardHistory
-        case .files: return .shelf
         case .tools: return .quickLauncher
         case .calendar: return .notchCalendar
         case .notifications: return .notchNotifications

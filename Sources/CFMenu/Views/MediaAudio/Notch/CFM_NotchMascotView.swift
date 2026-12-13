@@ -6,8 +6,6 @@ import QuartzCore
 import SwiftUI
 
 extension Notification.Name {
-    /// A file is being dragged toward the island while it shows where to drop it.
-    static let notchMascotDragMoved = Notification.Name("NotchMascotDragMoved")
     /// An activity takes the place of the companion resting in the closed island.
     static let notchMascotRestYields = Notification.Name("NotchMascotRestYields")
 }
@@ -891,29 +889,8 @@ final class NotchMascotHostView: NSView {
 
     deinit {
         if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-        if let dragObserver { NotificationCenter.default.removeObserver(dragObserver) }
         if let yieldObserver { NotificationCenter.default.removeObserver(yieldObserver) }
         cameoWork?.cancel()
-    }
-
-    /// In the island's drop hint, its eyes follow a file dragged anywhere on screen.
-    var followsDrag = false {
-        didSet {
-            guard followsDrag != oldValue else { return }
-            if let dragObserver { NotificationCenter.default.removeObserver(dragObserver) }
-            dragObserver = followsDrag
-                ? NotificationCenter.default.addObserver(forName: .notchMascotDragMoved, object: nil, queue: .main) {
-                    [weak self] _ in self?.followDrag()
-                }
-                : nil
-        }
-    }
-    private var dragObserver: NSObjectProtocol?
-
-    private func followDrag() {
-        guard let window else { return }
-        let point = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
-        mascot.attend(to: NotchMascotSupport.pointerGaze(from: mascot.root.position, to: point, size: mascot.size))
     }
 
     /// Resting in the closed island, it fades out in the first half of the
@@ -1191,14 +1168,11 @@ struct NotchMascotView: NSViewRepresentable {
     /// A one-off motion, played whenever `cueID` changes.
     var cue: NotchMascotCue? = nil
     var cueID = 0
-    /// Its eyes follow a file being dragged toward the island.
-    var followsDrag = false
     /// A reaction it plays once, as it first shows: a notice's.
     var reaction: NotchMascotReaction? = nil
 
     func makeNSView(context: Context) -> NotchMascotHostView {
         let view = NotchMascotHostView(frame: CGRect(x: 0, y: 0, width: size, height: size))
-        view.followsDrag = followsDrag
         view.configure(look: look, size: size, mood: mood, idles: idles,
                        reduceMotion: context.environment.accessibilityReduceMotion, animated: false)
         if let reaction {

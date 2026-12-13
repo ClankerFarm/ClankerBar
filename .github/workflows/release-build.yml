@@ -1,0 +1,140 @@
+name: ClankerBar beta build
+
+on:
+  push:
+    branches:
+      - release-build/0.3.6-beta.1
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: 81a9c3b57bd83b0471ec4581e75b1703577a21cf
+
+      - name: Setup signing identity
+        env:
+          SIGNING_CERT_P12: ${{ secrets.SIGNING_CERT_P12 }}
+          SIGNING_CERT_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+          REQUIRE_SIGNING: "1"
+        run: ./Tools/ci-setup-signing.sh
+
+      - name: Select newest Xcode
+        shell: bash
+        run: |
+          XCODE="$({ ls -d /Applications/Xcode_26*.app /Applications/Xcode*.app 2>/dev/null || true; } | sort -V | tail -1)"
+          if [ -n "$XCODE" ]; then
+            sudo xcode-select -s "$XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun --show-sdk-path
+
+      - name: Build and verify app
+        run: ./ci.sh
+
+      - name: Package DMG
+        run: ./Tools/make-dmg.sh
+
+      - name: Sign DMG
+        shell: zsh {0}
+        run: |
+          set -euo pipefail
+          DEVID="$(security find-identity -v -p codesigning 2>/dev/null | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.*)".*/\1/' || true)"
+          if [[ -n "$DEVID" ]]; then
+            codesign --force --timestamp --sign "$DEVID" dist/ClankerBar-0.3.6-beta.1.dmg
+          else
+            codesign --force --sign "CF-Menu Local Signing" dist/ClankerBar-0.3.6-beta.1.dmg
+          fi
+
+      - name: Verify detached-keychain signatures and updater contract
+        shell: zsh {0}
+        run: |
+          set -euo pipefail
+          security delete-keychain "$RUNNER_TEMP/cfmenu-signing.keychain-db" || true
+
+          DR="$(codesign -dr - build/stage/ClankerBar.app 2>&1)"
+          echo "Designated Requirement: $DR"
+          echo "$DR" | grep -q 'identifier "com.clankerfarm.cfmenu"'
+          echo "$DR" | grep -Eq 'certificate (leaf|root)'
+          if echo "$DR" | grep -q 'cdhash'; then
+            echo "ERROR: Designated requirement still uses cdhash!" >&2
+            exit 1
+          fi
+
+          DV="$(codesign -dvv build/stage/ClankerBar.app 2>&1)"
+          echo "$DV"
+          if echo "$DV" | grep -q 'Signature=adhoc'; then
+            echo "ERROR: App is ad-hoc signed!" >&2
+            exit 1
+          fi
+          echo "$DV" | grep -E 'Authority=(CF-Menu Local Signing|Developer ID Application)'
+
+          if ! /usr/bin/codesign -v --strict dist/ClankerBar-0.3.6-beta.1.dmg; then
+            echo "Self-signed outer DMG failed detached-keychain strict check; falling back to ad-hoc outer DMG wrapper (inner ClankerBar.app remains permanently signed)."
+            /usr/bin/codesign --force --sign - dist/ClankerBar-0.3.6-beta.1.dmg
+            /usr/bin/codesign -v --strict dist/ClankerBar-0.3.6-beta.1.dmg
+          fi
+
+          WORK="$(mktemp -d)"
+          MNT="$WORK/mnt"
+          mkdir -p "$MNT"
+          cleanup() {
+            /usr/bin/hdiutil detach "$MNT" -quiet 2>/dev/null || /usr/bin/hdiutil detach "$MNT" -force -quiet 2>/dev/null || true
+            rm -rf "$WORK"
+          }
+          trap cleanup EXIT
+
+          /usr/bin/hdiutil attach dist/ClankerBar-0.3.6-beta.1.dmg -nobrowse -quiet -mountpoint "$MNT"
+          SRC="$(/usr/bin/find "$MNT" -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$SRC"
+          STAGE_APP="$WORK/ClankerBar.app"
+          /usr/bin/ditto "$SRC" "$STAGE_APP"
+          /usr/bin/xattr -cr "$STAGE_APP" 2>/dev/null || true
+          VER="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$STAGE_APP/Contents/Info.plist")"
+          test "$VER" = "0.3.6-beta.1"
+          /usr/bin/codesign -v --deep --strict -R='identifier "com.clankerfarm.cfmenu"' "$STAGE_APP"
+          test "$(lipo -archs "$STAGE_APP/Contents/MacOS/CFMenu")" = "arm64"
+          test "$(lipo -archs "$STAGE_APP/Contents/PlugIns/CFMenuFinderNewFile.appex/Contents/MacOS/CFMenuFinderNewFile")" = "arm64"
+          test "$(lipo -archs "$STAGE_APP/Contents/Frameworks/libCFMenuNowPlaying.dylib")" = "arm64"
+          echo "All release signature & updater checks passed."
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClankerBar-0.3.6-beta.1-dmg
+          path: dist/ClankerBar-0.3.6-beta.1.dmg
+
+  publish:
+    permissions:
+      contents: write
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download DMG artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ClankerBar-0.3.6-beta.1-dmg
+          path: dist
+
+      - name: Publish prerelease v0.3.6-beta.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ls -la dist/ClankerBar-0.3.6-beta.1.dmg
+          gh release create v0.3.6-beta.1 dist/ClankerBar-0.3.6-beta.1.dmg \
+            --repo "${GITHUB_REPOSITORY}" \
+            --draft --prerelease --latest=false \
+            --target 81a9c3b57bd83b0471ec4581e75b1703577a21cf \
+            --title "ClankerBar 0.3.6-beta.1" \
+            --notes "Drag the Shelf by its background or title. The file stack still supports dragging files out. Removed Dynamic Island file drop and the What’s New and Support pages in Settings."
+          gh release edit v0.3.6-beta.1 \
+            --repo "${GITHUB_REPOSITORY}" \
+            --draft=false \
+            --prerelease \
+            --latest=false

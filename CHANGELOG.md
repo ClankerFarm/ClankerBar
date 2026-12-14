@@ -2,6 +2,12 @@
 
 All notable changes to `ClankerBar` will be documented in this file.
 
+## [0.3.6] - 2026-12-14
+
+- Drag floating shelves by their background and drop files anywhere on the card.
+- Drop apps and folders onto the MacBook notch whenever Shelf is enabled. The large Dynamic Island Files panel is gone.
+- Removed What’s New and Support from Settings. Beta testers can return to the latest stable build by switching off Beta tester.
+
 ## [0.3.6-beta.3] - 2026-12-14
 
 - Added a native input surface across the floating shelf for moving the card and dropping files anywhere on it.
